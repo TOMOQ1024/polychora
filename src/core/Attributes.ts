@@ -1,4 +1,4 @@
-import { BufferAttribute, Vector3 } from "three";
+import { BufferAttribute, type Vector3 } from "three";
 import type { CoxeterNode } from "@/maths/CoxeterNode";
 import { MobiusGyrovectorSphericalSpace3 } from "@/maths/MobiusGyrovectorSphericalSpace3";
 import { calculatePermutationParity } from "@/maths/Permutation/CalculatePermutationParity";
@@ -321,54 +321,38 @@ function createSolidFrameFAttributes(
           const facesArr = [...faces];
           if (facesArr.length < 3) continue;
 
-          let vertexIndices = facesArr.map(
-            (f) =>
-              indexMap
-                .get(f)
-                ?.get(
-                  [...vertex.identicalNodeSets.values()][0].values().next()
-                    .value as CoxeterNode,
-                ) ?? -1,
+          // 最初の共有辺 e01 を取得
+          const firstEdge = edges.values().next().value;
+          if (!firstEdge) continue;
+
+          const f0 = facesArr[0];
+          const f1 = facesArr[1];
+          const genEdge = firstEdge.diagram.gensStr;
+          const genFace0 =
+            f0.diagram.gens.filter((c) => c !== genEdge)[0] ?? "";
+          const genFace1 =
+            f1.diagram.gens.filter((c) => c !== genEdge)[0] ?? "";
+          const genPolychora =
+            polytope.diagram.gens.filter(
+              (c) => !polyhedron.diagram.gens.includes(c),
+            )[0] ?? "";
+
+          const arr = [genFace1, genFace0, genEdge, genPolychora];
+          const permutationParity = calculatePermutationParity(
+            polytope.diagram.gens,
+            arr,
           );
 
-          // 頂点と各面のオフセット位置から法線ベクトルと外向きベクトルを計算
           const vertexNode = [...vertex.identicalNodeSets.values()][0]
             .values()
             .next().value as CoxeterNode;
-          const vPos = positionMap[vertexNode.coordinate];
+          const shouldFlip = vertexNode.getParity() !== permutationParity;
 
-          const pCoords = vertexIndices.map(
-            (idx) =>
-              new Vector3(
-                positions[idx * 3],
-                positions[idx * 3 + 1],
-                positions[idx * 3 + 2],
-              ),
+          let vertexIndices = facesArr.map(
+            (f) => indexMap.get(f)?.get(vertexNode) ?? -1,
           );
 
-          // コーナー重心 M
-          const meanCorner = new Vector3();
-          for (const p of pCoords) meanCorner.add(p);
-          meanCorner.divideScalar(pCoords.length);
-
-          // 先端 V から重心 M へのベクトル（外向き）
-          const outVec = new Vector3().subVectors(vPos, meanCorner);
-
-          // Newell 法による多角形の法線ベクトル
-          let nx = 0;
-          let ny = 0;
-          let nz = 0;
-          for (let i = 0; i < pCoords.length; i++) {
-            const cur = pCoords[i];
-            const next = pCoords[(i + 1) % pCoords.length];
-            nx += (cur.y - next.y) * (cur.z + next.z);
-            ny += (cur.z - next.z) * (cur.x + next.x);
-            nz += (cur.x - next.x) * (cur.y + next.y);
-          }
-          const normal = new Vector3(nx, ny, nz);
-
-          // createPolygonIndices による三角形が外向きになるよう法線方向を調整
-          if (normal.dot(outVec) > 0) {
+          if (shouldFlip) {
             vertexIndices = vertexIndices.reverse();
           }
 
