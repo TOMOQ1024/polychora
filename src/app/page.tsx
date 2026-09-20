@@ -1,9 +1,1 @@
-import TopPage from "@/components/TopPage";
-
-export const metadata = {
-  title: "tomoq",
-};
-
-export default function Home() {
-  return <TopPage />;
-}
+export { default } from "./apps/(maths)/polychora/page";

@@ -1,11 +1,14 @@
-import { SupabaseAuthProvider } from "@/components/SupabaseAuthProvider";
-import { createClient } from "@/lib/supabase/server";
+import type { Metadata } from "next";
 import "./globals.scss";
-import { Analytics } from "@vercel/analytics/react";
-import { SpeedInsights } from "@vercel/speed-insights/next";
-import Header from "@/components/Header";
 import "@fontsource-variable/roboto-mono";
-import ClientProviders from "@/components/ClientProviders";
+
+export const metadata: Metadata = {
+  title: "Polychora",
+  description: "4次元一様多胞体を観察するWebアプリケーション",
+  icons: {
+    icon: "/favicon.ico",
+  },
+};
 
 const themeInitScript = `(function() {
   try {
@@ -20,38 +23,21 @@ const themeInitScript = `(function() {
   } catch (e) {}
 })();`;
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
   return (
-    <html lang="en" suppressHydrationWarning>
-      {/*
-        <head /> will contain the components returned by the nearest parent
-        head.tsx. Find out more at https://beta.nextjs.org/docs/api-reference/file-conventions/head
-      */}
+    <html lang="ja" suppressHydrationWarning>
       <head>
         <script
           // biome-ignore lint/security/noDangerouslySetInnerHtml: blocking script to prevent theme flash
           dangerouslySetInnerHTML={{ __html: themeInitScript }}
         />
       </head>
-      <body>
-        <SupabaseAuthProvider initialSession={session}>
-          <ClientProviders>
-            <Header />
-            {children}
-          </ClientProviders>
-        </SupabaseAuthProvider>
-        <Analytics />
-        <SpeedInsights />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
+

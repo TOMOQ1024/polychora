@@ -1,5 +1,36 @@
-# tomoq.net
+# Polychora
 
-[tomoq.net (Preview 版)](https://preview.tomoq.net)
+4次元一様多胞体を観察するWebアプリケーション．
 
-[tomoq.net (旧版)](https://tomoq.net)
+## 概要
+
+コクセター・ディンキン図（Coxeter-Dynkin Diagram）を設定することで、4次元一様多胞体を3次元空間に射影してインタラクティブに観察・操作できます。
+VRモードおよびGLBエクスポート機能に対応しています。
+
+## 操作方法
+
+- 左下のマトリクス・ノードフォームでコクセター・ディンキン図を設定
+- 右上のボタン：
+  - GLBダウンロード
+  - 視点リセット
+  - VRモード切り替え
+
+## 開発
+
+```bash
+# 依存関係のインストール
+pnpm install
+
+# 開発サーバー起動
+pnpm dev
+
+# ビルド
+pnpm build
+
+# テスト
+pnpm test
+```
+
+## ライセンス
+
+[MIT](./LICENSE)
