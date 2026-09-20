@@ -248,17 +248,55 @@ function createSolidFrameFAttributes(
         const nodeSets = [...edge.identicalNodeSets.values()];
         if (nodeSets.length < 2) continue;
 
-        const s = getCanonicalNode(nodeSets[0]);
-        const e = getCanonicalNode(nodeSets[1]);
+        let s = getCanonicalNode(nodeSets[0]);
+        let e = getCanonicalNode(nodeSets[1]);
+        if (
+          s.coordinate.length > e.coordinate.length ||
+          (s.coordinate.length === e.coordinate.length &&
+            s.coordinate > e.coordinate)
+        ) {
+          [s, e] = [e, s];
+        }
 
-        const p_s = indexMap.get(polygon)?.get(s) ?? -1;
-        const p_e = indexMap.get(polygon)?.get(e) ?? -1;
-        const q_s = indexMap.get(sibling)?.get(s) ?? -1;
-        const q_e = indexMap.get(sibling)?.get(e) ?? -1;
+        let poly1 = polygon;
+        let poly2 = sibling;
+        const edgeGensStr = edge.diagram.gensStr;
+        let gen1 = poly1.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+        let gen2 = poly2.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+        if (gen1 > gen2) {
+          [poly1, poly2] = [poly2, poly1];
+          [gen1, gen2] = [gen2, gen1];
+        }
+
+        const p_s = indexMap.get(poly1)?.get(s) ?? -1;
+        const p_e = indexMap.get(poly1)?.get(e) ?? -1;
+        const q_s = indexMap.get(poly2)?.get(s) ?? -1;
+        const q_e = indexMap.get(poly2)?.get(e) ?? -1;
 
         if (p_s === -1 || p_e === -1 || q_s === -1 || q_e === -1) continue;
 
-        cellTriangles.push([p_e, q_e, p_s], [q_e, q_s, p_s]);
+        const genPolygon =
+          poly1.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+        const genPolyhedron =
+          polyhedron.diagram.gens.filter(
+            (c) => !poly1.diagram.gens.includes(c),
+          )[0] ?? "";
+        const genPolychora =
+          polytope.diagram.gens.filter(
+            (c) => !polyhedron.diagram.gens.includes(c),
+          )[0] ?? "";
+        const arr = [edgeGensStr, genPolygon, genPolyhedron, genPolychora];
+        const permutationParity = calculatePermutationParity(
+          polytope.diagram.gens,
+          arr,
+        );
+
+        const shouldFlip = s.getParity() !== permutationParity;
+        if (!shouldFlip) {
+          cellTriangles.push([p_s, q_e, p_e], [p_s, q_s, q_e]);
+        } else {
+          cellTriangles.push([p_e, q_e, p_s], [q_e, q_s, p_s]);
+        }
       }
     }
 
@@ -410,52 +448,6 @@ function createSolidFrameFAttributes(
     const rootNode = getCanonicalNode(polytope.nodes);
     const rootCell = cells.find((c) => c.nodes.has(rootNode)) ?? cells[0];
 
-    // 基準胞の代数的外向き判定
-    // 基準胞の最初のエッジ面について Coxeter 群の置換パリティで表裏を決定
-    let rootShouldFlip = false;
-    findBaseFlip: for (const polygon of rootCell.children) {
-      for (const [sibling, edge] of polygon.siblings) {
-        if (
-          sibling.identicalNodeSets.difference(rootCell.identicalNodeSets)
-            .size > 0
-        )
-          continue;
-
-        const edgeGensStr = edge.diagram.gensStr;
-        const nodeSets = [...edge.identicalNodeSets.values()];
-        if (nodeSets.length < 2) continue;
-        const s = getCanonicalNode(nodeSets[0]);
-
-        const genPolygon =
-          polygon.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
-        const genPolyhedron =
-          rootCell.diagram.gens.filter(
-            (c) => !polygon.diagram.gens.includes(c),
-          )[0] ?? "";
-        const genPolychora =
-          polytope.diagram.gens.filter(
-            (c) => !rootCell.diagram.gens.includes(c),
-          )[0] ?? "";
-
-        const arr = [edgeGensStr, genPolygon, genPolyhedron, genPolychora];
-        const permutationParity = calculatePermutationParity(
-          polytope.diagram.gens,
-          arr,
-        );
-
-        rootShouldFlip = s.getParity() !== permutationParity;
-        break findBaseFlip;
-      }
-    }
-
-    if (rootShouldFlip) {
-      const rootMesh = cellMeshMap.get(rootCell)!;
-      for (let i = 0; i < rootMesh.length; i++) {
-        const t = rootMesh[i];
-        rootMesh[i] = [t[0], t[2], t[1]];
-      }
-    }
-
     // 胞グラフを BFS 走査して全胞の向きを共有面の境界で完全整合化
     const visitedCells = new Set<Polytope>([rootCell]);
     const cellQueue = [rootCell];
@@ -517,6 +509,166 @@ function createSolidFrameFAttributes(
 
           visitedCells.add(neighborCell);
           cellQueue.push(neighborCell);
+        }
+      }
+    }
+
+    // 5. 代数的標準旗（Standard Root Flag）による多胞体全体の表裏（外向き）統一
+    interface FlagCandidate {
+      s: CoxeterNode;
+      e: CoxeterNode;
+      poly1: Polytope;
+      poly2: Polytope;
+      cell: Polytope;
+      shouldFlip: boolean;
+      score: [number, string, string, string];
+    }
+
+    const flagCandidates: FlagCandidate[] = [];
+
+    for (const cell of cells) {
+      const sortedPolygons = [...cell.children]
+        .filter((p) => p.visibility)
+        .sort((a, b) => a.diagram.gensStr.localeCompare(b.diagram.gensStr));
+
+      for (const polygon of sortedPolygons) {
+        for (const [sibling, edge] of polygon.siblings) {
+          if (
+            sibling.identicalNodeSets.difference(cell.identicalNodeSets).size >
+            0
+          )
+            continue;
+
+          const nodeSets = [...edge.identicalNodeSets.values()];
+          if (nodeSets.length < 2) continue;
+
+          let s = getCanonicalNode(nodeSets[0]);
+          let e = getCanonicalNode(nodeSets[1]);
+          if (
+            s.coordinate.length > e.coordinate.length ||
+            (s.coordinate.length === e.coordinate.length &&
+              s.coordinate > e.coordinate)
+          ) {
+            [s, e] = [e, s];
+          }
+
+          // 真の基本辺（語長差が厳密に1）のみを旗として採用（縮約によるパリティ反転を防止）
+          if (e.coordinate.length - s.coordinate.length !== 1) continue;
+
+          let poly1 = polygon;
+          let poly2 = sibling;
+          const edgeGensStr = edge.diagram.gensStr;
+          let gen1 =
+            poly1.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+          let gen2 =
+            poly2.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+          if (gen1 > gen2) {
+            [poly1, poly2] = [poly2, poly1];
+            [gen1, gen2] = [gen2, gen1];
+          }
+
+          const genPolyhedron =
+            cell.diagram.gens.filter(
+              (c) => !poly1.diagram.gens.includes(c),
+            )[0] ?? "";
+          const genPolychora =
+            polytope.diagram.gens.filter(
+              (c) => !cell.diagram.gens.includes(c),
+            )[0] ?? "";
+          const arr = [edgeGensStr, gen1, genPolyhedron, genPolychora];
+
+          if (
+            polytope.diagram.gens.length === arr.length &&
+            new Set(arr).size === arr.length
+          ) {
+            const permutationParity = calculatePermutationParity(
+              polytope.diagram.gens,
+              arr,
+            );
+            const shouldFlip = s.getParity() !== permutationParity;
+            flagCandidates.push({
+              s,
+              e,
+              poly1,
+              poly2,
+              cell,
+              shouldFlip,
+              score: [
+                s.coordinate.length,
+                s.coordinate,
+                cell.diagram.gensStr,
+                poly1.diagram.gensStr,
+              ],
+            });
+          }
+        }
+      }
+    }
+
+    flagCandidates.sort((a, b) => {
+      if (a.score[0] !== b.score[0]) return a.score[0] - b.score[0];
+      if (a.score[1] !== b.score[1])
+        return a.score[1].localeCompare(b.score[1]);
+      if (a.score[2] !== b.score[2])
+        return a.score[2].localeCompare(b.score[2]);
+      return a.score[3].localeCompare(b.score[3]);
+    });
+
+    const canonicalFlag = flagCandidates[0] ?? null;
+
+    if (canonicalFlag) {
+      const { s, e, poly1, poly2, cell, shouldFlip } = canonicalFlag;
+      const p_s = indexMap.get(poly1)?.get(s);
+      const p_e = indexMap.get(poly1)?.get(e);
+      const q_e = indexMap.get(poly2)?.get(e);
+
+      if (p_s !== undefined && p_e !== undefined && q_e !== undefined) {
+        const baseMesh = cellMeshMap.get(cell);
+        let foundTri: [number, number, number] | undefined;
+
+        if (baseMesh) {
+          for (const tri of baseMesh) {
+            const set = new Set(tri);
+            if (set.has(p_s) && set.has(p_e) && set.has(q_e)) {
+              foundTri = tri;
+              break;
+            }
+          }
+        }
+
+        if (foundTri) {
+          // foundTri の頂点巡回方向を判定
+          // [p_e, q_e, p_s] の巡回:
+          // (p_e -> q_e -> p_s -> p_e)
+          // これに合致するかどうか
+          let isPeQePs = false;
+          for (let j = 0; j < 3; j++) {
+            if (
+              foundTri[j] === p_e &&
+              foundTri[(j + 1) % 3] === q_e &&
+              foundTri[(j + 2) % 3] === p_s
+            ) {
+              isPeQePs = true;
+              break;
+            }
+          }
+
+          // レンダラーのカリング基準（CCW）に合わせた外向き（表）判定:
+          // shouldFlip と頂点巡回関係により、真の外向き（表）を確定
+          const isOutward = shouldFlip ? !isPeQePs : isPeQePs;
+
+          // もし内向き（裏）であれば全胞を一括反転して完全に「全て表」に統一
+          if (!isOutward) {
+            for (const c of cells) {
+              const mesh = cellMeshMap.get(c);
+              if (mesh) {
+                for (let i = 0; i < mesh.length; i++) {
+                  const t = mesh[i];
+                  mesh[i] = [t[0], t[2], t[1]];
+                }
+              }
+            }
+          }
         }
       }
     }

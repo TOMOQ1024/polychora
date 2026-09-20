@@ -7,12 +7,40 @@ import { CreatePolychoronGeometry } from "./Geometry";
  * 向きが正しく揃っていれば、共有辺 (u, v) に対する逆向き (v, u) が現れ、
  * 同じ向き (u, v) が2回現れる衝突（conflictEdges）は 0 となる。
  */
-function evaluateMeshOrientation(indices: ArrayLike<number>): {
+function evaluateMeshOrientation(
+  indices: ArrayLike<number>,
+  positions?: ArrayLike<number>,
+): {
   totalFaces: number;
   conflictEdges: number;
   matchedPairs: number;
+  signedVolume: number;
 } {
   const directedEdges = new Map<string, number>();
+
+  let signedVolume = 0;
+  if (positions) {
+    for (let i = 0; i < indices.length; i += 3) {
+      const ia = indices[i] * 3;
+      const ib = indices[i + 1] * 3;
+      const ic = indices[i + 2] * 3;
+      const ax = positions[ia],
+        ay = positions[ia + 1],
+        az = positions[ia + 2];
+      const bx = positions[ib],
+        by = positions[ib + 1],
+        bz = positions[ib + 2];
+      const cx = positions[ic],
+        cy = positions[ic + 1],
+        cz = positions[ic + 2];
+
+      // det([a, b, c]) = a . (b x c)
+      const crossX = by * cz - bz * cy;
+      const crossY = bz * cx - bx * cz;
+      const crossZ = bx * cy - by * cx;
+      signedVolume += (ax * crossX + ay * crossY + az * crossZ) / 6.0;
+    }
+  }
 
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i];
@@ -50,6 +78,7 @@ function evaluateMeshOrientation(indices: ArrayLike<number>): {
     totalFaces: indices.length / 3,
     conflictEdges,
     matchedPairs,
+    signedVolume,
   };
 }
 
@@ -64,15 +93,15 @@ describe("SolidFrame Geometry test", () => {
     errorSpy.mockRestore();
   });
 
-  test("default polychora (x x x x) builds without errors", () => {
+  test("default polychora (4 3 3) (x x x x) builds with outward orientation", () => {
     const diag = new CoxeterDynkinDiagram(
       {
-        ab: [2, 1],
-        ba: [2, 1],
-        bc: [2, 1],
-        cb: [2, 1],
-        cd: [2, 1],
-        dc: [2, 1],
+        ab: [4, 1],
+        ba: [4, 1],
+        bc: [3, 1],
+        cb: [3, 1],
+        cd: [3, 1],
+        dc: [3, 1],
         ad: [2, 1],
         da: [2, 1],
         ac: [2, 1],
@@ -86,9 +115,11 @@ describe("SolidFrame Geometry test", () => {
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
-    const orientation = evaluateMeshOrientation(indices);
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.totalFaces).toBeGreaterThan(0);
     expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 
   test("target polychora with unringed node (x x o x) builds without errors", () => {
@@ -113,9 +144,11 @@ describe("SolidFrame Geometry test", () => {
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
-    const orientation = evaluateMeshOrientation(indices);
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.totalFaces).toBeGreaterThan(0);
     expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 
   test("target polychora with unringed node (x x o x) builds with 0 conflict edges", () => {
@@ -140,9 +173,11 @@ describe("SolidFrame Geometry test", () => {
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
-    const orientation = evaluateMeshOrientation(indices);
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.totalFaces).toBeGreaterThan(0);
     expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 
   test("polychora with (x o x x) builds with 0 conflict edges", () => {
@@ -167,9 +202,11 @@ describe("SolidFrame Geometry test", () => {
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
-    const orientation = evaluateMeshOrientation(indices);
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.totalFaces).toBeGreaterThan(0);
     expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 
   test("polychora with (o x x o) builds with 0 conflict edges", () => {
@@ -194,8 +231,88 @@ describe("SolidFrame Geometry test", () => {
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
-    const orientation = evaluateMeshOrientation(indices);
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.totalFaces).toBeGreaterThan(0);
     expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
+  });
+
+  test("polychora with (o x x x) - 1 unringed", () => {
+    const diag = new CoxeterDynkinDiagram(
+      {
+        ab: [3, 1],
+        ba: [3, 1],
+        bc: [3, 1],
+        cb: [3, 1],
+        cd: [3, 1],
+        dc: [3, 1],
+        ad: [2, 1],
+        da: [2, 1],
+        ac: [2, 1],
+        ca: [2, 1],
+        bd: [2, 1],
+        db: [2, 1],
+      },
+      { a: "o", b: "x", c: "x", d: "x" },
+    );
+    const geometry = CreatePolychoronGeometry(diag, false);
+    const indices = geometry.getIndex()?.array ?? [];
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
+    expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
+  });
+
+  test("polychora with (x o o x) - 2 unringed", () => {
+    const diag = new CoxeterDynkinDiagram(
+      {
+        ab: [3, 1],
+        ba: [3, 1],
+        bc: [3, 1],
+        cb: [3, 1],
+        cd: [3, 1],
+        dc: [3, 1],
+        ad: [2, 1],
+        da: [2, 1],
+        ac: [2, 1],
+        ca: [2, 1],
+        bd: [2, 1],
+        db: [2, 1],
+      },
+      { a: "x", b: "o", c: "o", d: "x" },
+    );
+    const geometry = CreatePolychoronGeometry(diag, false);
+    const indices = geometry.getIndex()?.array ?? [];
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
+    expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
+  });
+
+  test("polychora with (o o o x) - 3 unringed", () => {
+    const diag = new CoxeterDynkinDiagram(
+      {
+        ab: [3, 1],
+        ba: [3, 1],
+        bc: [3, 1],
+        cb: [3, 1],
+        cd: [3, 1],
+        dc: [3, 1],
+        ad: [2, 1],
+        da: [2, 1],
+        ac: [2, 1],
+        ca: [2, 1],
+        bd: [2, 1],
+        db: [2, 1],
+      },
+      { a: "o", b: "o", c: "o", d: "x" },
+    );
+    const geometry = CreatePolychoronGeometry(diag, false);
+    const indices = geometry.getIndex()?.array ?? [];
+    const positions = geometry.getAttribute("position")?.array;
+    const orientation = evaluateMeshOrientation(indices, positions);
+    expect(orientation.conflictEdges).toBe(0);
+    expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,6 @@
 import {
   AmbientLight,
-  CullFaceBack,
+  FrontSide,
   Group,
   Matrix4,
   Mesh,
@@ -95,7 +95,7 @@ export default class Core {
   buildTime: number = 0;
   material = new RawShaderMaterial({
     // side: DoubleSide,
-    side: CullFaceBack,
+    side: FrontSide,
     uniforms: {
       time: { value: 0 },
     },
