@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "portless tomoq next dev",
+    "dev": "portless polychora next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
