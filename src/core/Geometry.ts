@@ -76,11 +76,5 @@ export function CreatePolychoronGeometry(
   }
   console.timeEnd("⌛️ Geometry build time");
 
-  console.log(`Elements: ${Object.keys(nodes).length}`);
-  console.log("graph: ", graph);
-  console.log("representativeNodes: ", representativeNodes);
-  console.log("positions: ", positions);
-  console.log("polytope: ", polytope);
-
   return geometry;
 }

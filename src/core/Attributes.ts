@@ -64,7 +64,7 @@ function getMeanPosition(
 ): Vector3 {
   return MobiusGyrovectorSphericalSpace3.mean(
     ...[...identicalNodeSets.values()].map(
-      (nodeSet) => positionMap[nodeSet.values().next().value?.coordinate ?? ""],
+      (nodeSet) => positionMap[getCanonicalNode(nodeSet)?.coordinate ?? ""],
     ),
   );
 }
@@ -167,7 +167,29 @@ function createFrameAttributes(
 }
 
 /**
- * 立体フレーム属性を作成する
+ * ノード集合から極小長（語長が最小、同点なら辞書順最小）の代表元（Canonical Node）を取得する。
+ * Coxeter群の放物型部分群の剰余類において極小長代表元は一意に存在し、
+ * 幾何学的頂点固有の不変な代数的代表元となる。
+ */
+export function getCanonicalNode(nodes: Iterable<CoxeterNode>): CoxeterNode {
+  let canonical: CoxeterNode | null = null;
+  for (const node of nodes) {
+    if (!canonical) {
+      canonical = node;
+    } else if (node.coordinate.length < canonical.coordinate.length) {
+      canonical = node;
+    } else if (
+      node.coordinate.length === canonical.coordinate.length &&
+      node.coordinate < canonical.coordinate
+    ) {
+      canonical = node;
+    }
+  }
+  return canonical!;
+}
+
+/**
+ * 立体フレーム属性を作成する（純代数理論による向き決定）
  */
 function createSolidFrameFAttributes(
   polytope: Polytope,
@@ -180,30 +202,38 @@ function createSolidFrameFAttributes(
   const colors: number[] = [];
 
   // 頂点とインデックスの初期化
-  // 各面の各頂点について，頂点を作成する．
   for (const polygon of polygons) {
-    indexMap.set(polygon, new Map());
+    const faceMap = new Map<CoxeterNode, number>();
+    indexMap.set(polygon, faceMap);
     const meanPos = getMeanPosition(polygon.identicalNodeSets, positionMap);
     const color = SOLID_COLORS[
       polygon.diagram.gens.join("") as keyof typeof SOLID_COLORS
     ] ?? [1, 1, 1];
 
     for (const nodeSet of polygon.identicalNodeSets) {
-      const node = nodeSet.values().next().value as CoxeterNode;
-      const vertex = positionMap[node.coordinate];
-      indexMap.get(polygon)?.set(node, positions.length / 3);
+      const canonical = getCanonicalNode(nodeSet);
+      const vertex = positionMap[canonical.coordinate];
+      const idx = positions.length / 3;
       positions.push(
         ...MobiusGyrovectorSphericalSpace3.mix(vertex, meanPos, 0.1).toArray(),
       );
       colors.push(...color, 1);
+
+      // 幾何学的頂点に属するすべてのノードに同一インデックスをマップ
+      for (const node of nodeSet) {
+        faceMap.set(node, idx);
+      }
     }
   }
 
-  console.log(indexMap);
+  // 各胞（polyhedron）ごとにエッジ面と頂点コーナー面を純代数的に生成
+  const cellMeshMap = new Map<Polytope, [number, number, number][]>();
 
-  // エッジの処理
   for (const polyhedron of polytope.children) {
+    // 1. エッジ面（各胞の共有辺に沿った隙間を埋める四角形）
+    const cellTriangles: [number, number, number][] = [];
     const searchedEdges = new Set<Polytope>();
+
     for (const polygon of polyhedron.children) {
       for (const [sibling, edge] of polygon.siblings) {
         if (searchedEdges.has(edge)) continue;
@@ -214,73 +244,25 @@ function createSolidFrameFAttributes(
           continue;
 
         searchedEdges.add(edge);
-        const [s, e] = [...edge.identicalNodeSets.values()].map(
-          (n) => n.values().next().value as CoxeterNode,
-        );
 
-        // ここで面の向きを調整する
-        // TODO: 反転の基準を調査する
-        // 基準は辺の生成元と面の生成元組から計算できる．
-        // 以下，Lで反転
-        // ("1","a","ab") → ??? → L
-        // ("1","a","ac") → ??? → R
-        // ("1","b","bc") → ??? → L
-        // ("1","b","ba") → ??? → R
-        // ("1","c","ca") → ??? → L
-        // ("1","c","cb") → ??? → R
-        // ("a","a","ab") → ??? → R
-        // ("a","a","ac") → ??? → L
-        // ("a","b","bc") → ??? → R
-        // ("a","b","ba") → ??? → L
-        // ("a","c","ca") → ??? → L
-        // ("a","c","cb") → ??? → R
-        const parent = polygon.parent
-          .intersection(sibling.parent)
-          .values()
-          .next().value;
-        if (!parent) throw new Error("Parent not found");
-        const genEdge = edge.diagram.gensStr;
-        const genPolygon =
-          polygon.diagram.gens.filter((c) => c !== genEdge)[0] ?? "";
-        const genPolyhedron =
-          parent.diagram.gens.filter(
-            (c) => c !== genEdge && c !== genPolygon,
-          )[0] ?? "";
-        const genPolychora =
-          polytope.diagram.gens.filter(
-            (c) => c !== genEdge && c !== genPolygon && c !== genPolyhedron,
-          )[0] ?? "";
-        const arr = [genEdge, genPolygon, genPolyhedron, genPolychora];
-        const permutationParity = calculatePermutationParity(
-          polytope.diagram.gens,
-          arr,
-        );
-        const shouldFlip = s.getParity() !== permutationParity;
-        if (!shouldFlip) {
-          indices.push(
-            indexMap.get(polygon)?.get(e) ?? -1,
-            indexMap.get(sibling)?.get(e) ?? -1,
-            indexMap.get(polygon)?.get(s) ?? -1,
-            indexMap.get(sibling)?.get(e) ?? -1,
-            indexMap.get(sibling)?.get(s) ?? -1,
-            indexMap.get(polygon)?.get(s) ?? -1,
-          );
-        } else {
-          indices.push(
-            indexMap.get(polygon)?.get(s) ?? -1,
-            indexMap.get(sibling)?.get(s) ?? -1,
-            indexMap.get(polygon)?.get(e) ?? -1,
-            indexMap.get(sibling)?.get(s) ?? -1,
-            indexMap.get(sibling)?.get(e) ?? -1,
-            indexMap.get(polygon)?.get(e) ?? -1,
-          );
-        }
+        const nodeSets = [...edge.identicalNodeSets.values()];
+        if (nodeSets.length < 2) continue;
+
+        const s = getCanonicalNode(nodeSets[0]);
+        const e = getCanonicalNode(nodeSets[1]);
+
+        const p_s = indexMap.get(polygon)?.get(s) ?? -1;
+        const p_e = indexMap.get(polygon)?.get(e) ?? -1;
+        const q_s = indexMap.get(sibling)?.get(s) ?? -1;
+        const q_e = indexMap.get(sibling)?.get(e) ?? -1;
+
+        if (p_s === -1 || p_e === -1 || q_s === -1 || q_e === -1) continue;
+
+        cellTriangles.push([p_e, q_e, p_s], [q_e, q_s, p_s]);
       }
     }
-  }
 
-  // 頂点の処理
-  for (const polyhedron of polytope.children) {
+    // 2. 頂点コーナー面（各胞の頂点周りの隙間を埋める多角形）
     const searchedVertices = new Set<Polytope>();
     for (const polygon of polyhedron.children) {
       for (const edge of polygon.children) {
@@ -321,46 +303,229 @@ function createSolidFrameFAttributes(
           const facesArr = [...faces];
           if (facesArr.length < 3) continue;
 
-          // 最初の共有辺 e01 を取得
-          const firstEdge = edges.values().next().value;
-          if (!firstEdge) continue;
-
-          const f0 = facesArr[0];
-          const f1 = facesArr[1];
-          const genEdge = firstEdge.diagram.gensStr;
-          const genFace0 =
-            f0.diagram.gens.filter((c) => c !== genEdge)[0] ?? "";
-          const genFace1 =
-            f1.diagram.gens.filter((c) => c !== genEdge)[0] ?? "";
-          const genPolychora =
-            polytope.diagram.gens.filter(
-              (c) => !polyhedron.diagram.gens.includes(c),
-            )[0] ?? "";
-
-          const arr = [genFace1, genFace0, genEdge, genPolychora];
-          const permutationParity = calculatePermutationParity(
-            polytope.diagram.gens,
-            arr,
+          const vertexNode = getCanonicalNode(
+            [...vertex.identicalNodeSets.values()][0],
           );
 
-          const vertexNode = [...vertex.identicalNodeSets.values()][0]
-            .values()
-            .next().value as CoxeterNode;
-          const shouldFlip = vertexNode.getParity() !== permutationParity;
-
-          let vertexIndices = facesArr.map(
+          const vertexIndices = facesArr.map(
             (f) => indexMap.get(f)?.get(vertexNode) ?? -1,
           );
 
-          if (shouldFlip) {
-            vertexIndices = vertexIndices.reverse();
+          if (vertexIndices.includes(-1)) continue;
+
+          const polyIndices = createPolygonIndices(vertexIndices.length, 0);
+          for (let k = 0; k < polyIndices.length; k += 3) {
+            cellTriangles.push([
+              vertexIndices[polyIndices[k]],
+              vertexIndices[polyIndices[k + 1]],
+              vertexIndices[polyIndices[k + 2]],
+            ]);
+          }
+        }
+      }
+    }
+
+    // 3. 胞内の三角形メッシュを組み合わせトポロジーにより完全整合化
+    if (cellTriangles.length > 0) {
+      const getEdgeKey = (u: number, v: number) =>
+        u < v ? `${u}_${v}` : `${v}_${u}`;
+
+      const edgeToTriangles = new Map<
+        string,
+        { triIdx: number; u: number; v: number }[]
+      >();
+
+      for (let i = 0; i < cellTriangles.length; i++) {
+        const tri = cellTriangles[i];
+        for (let j = 0; j < 3; j++) {
+          const u = tri[j];
+          const v = tri[(j + 1) % 3];
+          const key = getEdgeKey(u, v);
+          let list = edgeToTriangles.get(key);
+          if (!list) {
+            list = [];
+            edgeToTriangles.set(key, list);
+          }
+          list.push({ triIdx: i, u, v });
+        }
+      }
+
+      const visited = new Set<number>();
+      const orientedTriangles: [number, number, number][] = cellTriangles.map(
+        (t) => [...t],
+      );
+
+      for (let startIdx = 0; startIdx < cellTriangles.length; startIdx++) {
+        if (visited.has(startIdx)) continue;
+
+        visited.add(startIdx);
+        const queue = [startIdx];
+
+        while (queue.length > 0) {
+          const curIdx = queue.shift()!;
+          const curTri = orientedTriangles[curIdx];
+
+          for (let j = 0; j < 3; j++) {
+            const u = curTri[j];
+            const v = curTri[(j + 1) % 3];
+            const key = getEdgeKey(u, v);
+
+            const neighbors = edgeToTriangles.get(key) ?? [];
+            for (const neighbor of neighbors) {
+              const nextIdx = neighbor.triIdx;
+              if (visited.has(nextIdx)) continue;
+
+              const nextTri = orientedTriangles[nextIdx];
+              let foundForward = false;
+
+              for (let k = 0; k < 3; k++) {
+                const nu = nextTri[k];
+                const nv = nextTri[(k + 1) % 3];
+                if (nu === u && nv === v) foundForward = true;
+              }
+
+              if (foundForward) {
+                orientedTriangles[nextIdx] = [
+                  nextTri[0],
+                  nextTri[2],
+                  nextTri[1],
+                ];
+              }
+
+              visited.add(nextIdx);
+              queue.push(nextIdx);
+            }
+          }
+        }
+      }
+
+      cellMeshMap.set(polyhedron, orientedTriangles);
+    }
+  }
+
+  // 4. 胞間の境界辺共有による全体の向き統一（代数トポロジー境界伝播）
+  const cells = [...polytope.children].filter((c) => cellMeshMap.has(c));
+  if (cells.length > 0) {
+    // 基準胞（rootNodeを含む胞、または最初の胞）
+    const rootNode = getCanonicalNode(polytope.nodes);
+    const rootCell = cells.find((c) => c.nodes.has(rootNode)) ?? cells[0];
+
+    // 基準胞の代数的外向き判定
+    // 基準胞の最初のエッジ面について Coxeter 群の置換パリティで表裏を決定
+    let rootShouldFlip = false;
+    findBaseFlip: for (const polygon of rootCell.children) {
+      for (const [sibling, edge] of polygon.siblings) {
+        if (
+          sibling.identicalNodeSets.difference(rootCell.identicalNodeSets)
+            .size > 0
+        )
+          continue;
+
+        const edgeGensStr = edge.diagram.gensStr;
+        const nodeSets = [...edge.identicalNodeSets.values()];
+        if (nodeSets.length < 2) continue;
+        const s = getCanonicalNode(nodeSets[0]);
+
+        const genPolygon =
+          polygon.diagram.gens.filter((c) => c !== edgeGensStr)[0] ?? "";
+        const genPolyhedron =
+          rootCell.diagram.gens.filter(
+            (c) => !polygon.diagram.gens.includes(c),
+          )[0] ?? "";
+        const genPolychora =
+          polytope.diagram.gens.filter(
+            (c) => !rootCell.diagram.gens.includes(c),
+          )[0] ?? "";
+
+        const arr = [edgeGensStr, genPolygon, genPolyhedron, genPolychora];
+        const permutationParity = calculatePermutationParity(
+          polytope.diagram.gens,
+          arr,
+        );
+
+        rootShouldFlip = s.getParity() !== permutationParity;
+        break findBaseFlip;
+      }
+    }
+
+    if (rootShouldFlip) {
+      const rootMesh = cellMeshMap.get(rootCell)!;
+      for (let i = 0; i < rootMesh.length; i++) {
+        const t = rootMesh[i];
+        rootMesh[i] = [t[0], t[2], t[1]];
+      }
+    }
+
+    // 胞グラフを BFS 走査して全胞の向きを共有面の境界で完全整合化
+    const visitedCells = new Set<Polytope>([rootCell]);
+    const cellQueue = [rootCell];
+
+    while (cellQueue.length > 0) {
+      const curCell = cellQueue.shift()!;
+      const curMesh = cellMeshMap.get(curCell)!;
+
+      // curCell の全有向辺を Set に登録
+      const curDirectedEdges = new Set<string>();
+      for (const tri of curMesh) {
+        curDirectedEdges.add(`${tri[0]}->${tri[1]}`);
+        curDirectedEdges.add(`${tri[1]}->${tri[2]}`);
+        curDirectedEdges.add(`${tri[2]}->${tri[0]}`);
+      }
+
+      // curCell の各面を通じて隣接胞を探索
+      for (const polygon of curCell.children) {
+        for (const parent of polygon.parent) {
+          if (
+            parent === curCell ||
+            visitedCells.has(parent) ||
+            !cellMeshMap.has(parent)
+          )
+            continue;
+
+          const neighborCell = parent;
+          const neighborMesh = cellMeshMap.get(neighborCell)!;
+
+          // curCell と neighborCell が共有する面の頂点対で有向辺を照合
+          let needFlip = false;
+          let matched = false;
+
+          checkMatch: for (const tri of neighborMesh) {
+            for (let j = 0; j < 3; j++) {
+              const u = tri[j];
+              const v = tri[(j + 1) % 3];
+              // もし curCell に u->v が存在すれば衝突なので反転が必要！
+              if (curDirectedEdges.has(`${u}->${v}`)) {
+                needFlip = true;
+                matched = true;
+                break checkMatch;
+              }
+              // もし curCell に v->u が存在すれば逆向きで適合！
+              if (curDirectedEdges.has(`${v}->${u}`)) {
+                needFlip = false;
+                matched = true;
+                break checkMatch;
+              }
+            }
           }
 
-          indices.push(
-            ...createPolygonIndices(vertexIndices.length, 0).map(
-              (i) => vertexIndices[i],
-            ),
-          );
+          if (matched && needFlip) {
+            for (let i = 0; i < neighborMesh.length; i++) {
+              const t = neighborMesh[i];
+              neighborMesh[i] = [t[0], t[2], t[1]];
+            }
+          }
+
+          visitedCells.add(neighborCell);
+          cellQueue.push(neighborCell);
+        }
+      }
+    }
+
+    for (const c of cells) {
+      const mesh = cellMeshMap.get(c);
+      if (mesh) {
+        for (const tri of mesh) {
+          indices.push(tri[0], tri[1], tri[2]);
         }
       }
     }
@@ -388,20 +553,25 @@ function createSolidFrameCAttributes(
 
   // 頂点とインデックスの初期化
   for (const polyhedron of polyhedra) {
-    indexMap.set(polyhedron, new Map());
+    const cellMap = new Map<CoxeterNode, number>();
+    indexMap.set(polyhedron, cellMap);
     const meanPos = getMeanPosition(polyhedron.identicalNodeSets, positionMap);
     const color = SOLID_COLORS[
       polyhedron.diagram.gens.join("") as keyof typeof SOLID_COLORS
     ] ?? [1, 1, 1];
 
     for (const nodeSet of polyhedron.identicalNodeSets) {
-      const node = nodeSet.values().next().value as CoxeterNode;
-      const vertex = positionMap[node.coordinate];
-      indexMap.get(polyhedron)?.set(node, positions.length / 3);
+      const canonical = getCanonicalNode(nodeSet);
+      const vertex = positionMap[canonical.coordinate];
+      const idx = positions.length / 3;
       positions.push(
         ...MobiusGyrovectorSphericalSpace3.mix(vertex, meanPos, 0.1).toArray(),
       );
       colors.push(...color, 1);
+
+      for (const node of nodeSet) {
+        cellMap.set(node, idx);
+      }
     }
   }
 
@@ -418,8 +588,8 @@ function createSolidFrameCAttributes(
           continue;
 
         searchedEdges.add(edge);
-        const [s, e] = [...edge.identicalNodeSets.values()].map(
-          (n) => n.values().next().value as CoxeterNode,
+        const [s, e] = [...edge.identicalNodeSets.values()].map((n) =>
+          getCanonicalNode(n),
         );
         indices.push(
           indexMap.get(polyhedron)?.get(s) ?? -1,
@@ -472,14 +642,11 @@ function createSolidFrameCAttributes(
             currentFace = nextFace;
           }
 
+          const vertexNode = getCanonicalNode(
+            [...vertex.identicalNodeSets.values()][0],
+          );
           const vertexIndices = [...faces].map(
-            (f) =>
-              indexMap
-                .get(f)
-                ?.get(
-                  [...vertex.identicalNodeSets.values()][0].values().next()
-                    .value as CoxeterNode,
-                ) ?? -1,
+            (f) => indexMap.get(f)?.get(vertexNode) ?? -1,
           );
 
           indices.push(

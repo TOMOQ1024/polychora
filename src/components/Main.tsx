@@ -40,11 +40,11 @@ export default function Main() {
   const [diagram, setDiagram] = useState<CoxeterDynkinDiagram>(
     new CoxeterDynkinDiagram(
       {
-        ab: [2, 1],
+        ab: [4, 1],
         ba: [2, 1],
-        bc: [2, 1],
+        bc: [3, 1],
         cb: [2, 1],
-        cd: [2, 1],
+        cd: [3, 1],
         dc: [2, 1],
         ad: [2, 1],
         da: [2, 1],
