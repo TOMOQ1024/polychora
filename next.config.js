@@ -1,8 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
-  env: {
-    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV,
+  async redirects() {
+    return [
+      {
+        source: "/apps/polychora",
+        destination: "/",
+        permanent: true,
+      },
+    ];
   },
 };
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import Core from "../core/Core";
-import { CoxeterDynkinDiagram } from "@/src/maths/CoxeterDynkinDiagram";
+import Core from "@/core/Core";
+import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 
 export interface CanvasProps {
   core: Core | undefined;

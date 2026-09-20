@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CoxeterDynkinDiagram } from "@/src/maths/CoxeterDynkinDiagram";
+import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 
 export interface ControlPanelProps {
   diagram: CoxeterDynkinDiagram;
@@ -69,7 +69,7 @@ export default function ControlPanel({
         onDiagramChange(newDiagram);
       } else {
         setLocalError(
-          `${labelKey}の分数は分子・分母とも1以上でなければなりません`
+          `${labelKey}の分数は分子・分母とも1以上でなければなりません`,
         );
       }
     } else {
@@ -81,12 +81,7 @@ export default function ControlPanel({
   const renderInput = (labelKey: string) => {
     if (labelKey[0] === labelKey[1]) {
       return (
-        <input
-          className={inputStyles}
-          type="string"
-          defaultValue="1"
-          readOnly
-        />
+        <input className={inputStyles} type="text" defaultValue="1" readOnly />
       );
     }
     const value = diagram.labels[labelKey];
@@ -106,7 +101,7 @@ export default function ControlPanel({
         className={`${inputStyles} ${
           !isValidValue ? "!bg-[var(--error-color)]" : ""
         } ${labelKey}`}
-        type="string"
+        type="text"
         defaultValue={displayValue}
         onChange={(e) => handleInputChange(e.target.value, labelKey)}
       />
@@ -143,19 +138,19 @@ export default function ControlPanel({
           localError
             ? "text-[var(--error-color)]"
             : buildTime > 0
-            ? "text-[var(--success-color)]"
-            : "text-[var(--text-color-secondary)]"
+              ? "text-[var(--success-color)]"
+              : "text-[var(--text-color-secondary)]"
         }`}
       >
         {localError
-          ? localError.split("\n").map((line, i) => (
-              <p key={i} className="m-0 leading-tight">
+          ? localError.split("\n").map((line) => (
+              <p key={line} className="m-0 leading-tight">
                 {line}
               </p>
             ))
           : buildTime > 0
-          ? `多胞体の生成に成功しました(${buildTime.toFixed(2)}ms)`
-          : "多胞体の生成中..."}
+            ? `多胞体の生成に成功しました(${buildTime.toFixed(2)}ms)`
+            : "多胞体の生成中..."}
       </div>
       <div className="flex flex-col items-center text-xl bg-[var(--background-color)] border-2 border-[var(--border-color)] p-4">
         <div className="flex items-center justify-center mb-2.5">

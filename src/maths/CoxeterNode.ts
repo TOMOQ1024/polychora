@@ -1,5 +1,5 @@
 import { getCombinations } from "./CombinationUtils";
-import { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
+import type { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
 import { Polytope } from "./Polytope";
 
 export class CoxeterNode {
@@ -12,7 +12,7 @@ export class CoxeterNode {
   constructor(
     public diagram: CoxeterDynkinDiagram,
     public coordinate: string = "",
-    public root: CoxeterNode = this
+    public root: CoxeterNode = this,
   ) {
     for (const genPair in this.diagram.labels) {
       for (let i = 0; i < genPair.length; i++) {
@@ -26,7 +26,7 @@ export class CoxeterNode {
   }
 
   build() {
-    let nodesToSearch: CoxeterNode[] = [this];
+    const nodesToSearch: CoxeterNode[] = [this];
     let n: CoxeterNode | null;
     let node: CoxeterNode;
     while (nodesToSearch.length > 0) {
@@ -75,7 +75,7 @@ export class CoxeterNode {
       const n = nodes.find((v) => v.coordinate === sn)!;
       for (const gen in this.siblings) {
         n.siblings[gen] = nodes.find(
-          (v) => v.coordinate === t.getNodeAt(gen)!.coordinate
+          (v) => v.coordinate === t.getNodeAt(gen)!.coordinate,
         )!;
       }
       nodes.push(n);
@@ -103,13 +103,13 @@ export class CoxeterNode {
     let t: CoxeterNode | null;
     for (const gen2 in this.siblings) {
       if (gen2 === gen) continue;
-      if (
-        (t = this.getNodeAt(
-          `${gen2}${gen}`
-            .repeat(this.diagram.labels[`${gen2}${gen}`][0])
-            .slice(0, -1)
-        ))
-      ) {
+      const foundNode = this.getNodeAt(
+        `${gen2}${gen}`
+          .repeat(this.diagram.labels[`${gen2}${gen}`][0])
+          .slice(0, -1),
+      );
+      if (foundNode) {
+        t = foundNode;
         this.siblings[gen] = t;
         t.siblings[gen] = this;
         if (this.diagram.nodeMarks[gen] === "o") {
@@ -121,7 +121,7 @@ export class CoxeterNode {
     const n = new CoxeterNode(
       this.diagram,
       `${this.coordinate}${gen}`,
-      this.root
+      this.root,
     );
     if (this.diagram.nodeMarks[gen] === "o") {
       n.identicalNodes = this.identicalNodes.add(n);
@@ -144,7 +144,7 @@ export class CoxeterNode {
   }
 
   isSolved(maxDepth: number = 100000, visitedNodes = new Set<string>([""])) {
-    let stack: { node: CoxeterNode; depth: number }[] = [
+    const stack: { node: CoxeterNode; depth: number }[] = [
       { node: this, depth: maxDepth },
     ];
 

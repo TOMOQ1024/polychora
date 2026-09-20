@@ -1,10 +1,39 @@
-import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import ControlPanel from "./ControlPanel";
+import { useCallback, useEffect, useState } from "react";
+import { Matrix4 } from "three";
+import type Core from "@/core/Core";
+import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import Canvas from "./Canvas";
 import ControlButtons from "./ControlButtons";
-import Core from "../core/Core";
-import { CoxeterDynkinDiagram } from "@/src/maths/CoxeterDynkinDiagram";
+import ControlPanel from "./ControlPanel";
+
+function computeSchlafliMatrixDeterminant(core: Core): number {
+  const labels = core.diagram.labels;
+  const mat = new Matrix4();
+  mat.set(
+    2,
+    -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
+    -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
+    -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
+
+    -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
+    2,
+    -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
+    -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
+
+    -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
+    -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
+    2,
+    -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
+
+    -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
+    -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
+    -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
+    2,
+  );
+
+  return mat.determinant();
+}
 
 export default function Main() {
   const [core, setCore] = useState<Core>();
@@ -41,8 +70,8 @@ export default function Main() {
         b: "x",
         c: "x",
         d: "x",
-      }
-    )
+      },
+    ),
   );
   const [error, setError] = useState<string | null>(null);
   const [buildTime, setBuildTime] = useState(0);
@@ -58,48 +87,15 @@ export default function Main() {
     }
   }, [searchParams, hasLoadedFromParams]);
 
-  // 状態が変更された時にクエリパラメータを更新
-  const updateQueryParams = useCallback(() => {
-    // ここでクエリパラメータの更新処理を追加
-  }, []);
-
-  const computeSchlafliMatrixDeterminant = async (core: Core) => {
-    const labels = core.diagram.labels;
-    const { Matrix4 } = await import("three");
-    const mat = new Matrix4(
-      2,
-      -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
-      -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
-      -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
-
-      -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
-      2,
-      -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
-      -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
-
-      -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
-      -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
-      2,
-      -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
-
-      -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
-      -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
-      -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
-      2
-    );
-
-    return mat.determinant();
-  };
-
   const handleBuild = useCallback(async () => {
     if (!core) return;
 
     try {
       core.diagram.dropCache();
-      const det = await computeSchlafliMatrixDeterminant(core);
+      const det = computeSchlafliMatrixDeterminant(core);
       if (core.diagram.isVolumeless()) {
         setError(
-          "多胞体の次元が4未満です．低次元多胞体の生成は今後の開発で対応予定です．"
+          "多胞体の次元が4未満です．低次元多胞体の生成は今後の開発で対応予定です．",
         );
       } else if (det <= 0) {
         setError("頂点数が有限ではありません");
@@ -124,7 +120,7 @@ export default function Main() {
         handleBuild();
       }
     },
-    [core, handleBuild]
+    [core, handleBuild],
   );
 
   const handleDownloadGLB = useCallback(() => {
@@ -158,7 +154,7 @@ export default function Main() {
     } catch (error) {
       console.error("VRモードの切り替えに失敗しました:", error);
       alert(
-        "VRモードの切り替えに失敗しました。WebXR対応のヘッドセットが接続されているかご確認ください。"
+        "VRモードの切り替えに失敗しました。WebXR対応のヘッドセットが接続されているかご確認ください。",
       );
     }
   }, [core]);

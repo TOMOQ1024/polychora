@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "./globals.scss";
+import "./globals.css";
 import "@fontsource-variable/roboto-mono";
 
 export const metadata: Metadata = {
@@ -40,4 +40,3 @@ export default function RootLayout({
     </html>
   );
 }
-

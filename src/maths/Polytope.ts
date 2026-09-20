@@ -1,50 +1,5 @@
-import { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
-import { CoxeterNode } from "./CoxeterNode";
-
-// カスタムSetのsymmetricDifference実装（パフォーマンス向上のため）
-function symmetricDifference<T>(setA: Set<T>, setB: Set<T>): Set<T> {
-  // 両方のセットのサイズが異なる場合は必ず対称差分は空ではない
-  if (setA.size !== setB.size) {
-    const result = new Set<T>();
-    // setAにあってsetBにない要素を追加
-    for (const elem of setA) {
-      if (!setB.has(elem)) {
-        result.add(elem);
-      }
-    }
-
-    // setBにあってsetAにない要素を追加
-    for (const elem of setB) {
-      if (!setA.has(elem)) {
-        result.add(elem);
-      }
-    }
-
-    return result;
-  }
-
-  // サイズが同じ場合の最適化
-  const result = new Set<T>();
-  for (const elem of setA) {
-    if (!setB.has(elem)) {
-      result.add(elem);
-      // 一つでも差分があれば、対称差分は空ではない
-      if (result.size > 0) break;
-    }
-  }
-
-  // 最初の方向で差分がなければ、逆方向もチェック
-  if (result.size === 0) {
-    for (const elem of setB) {
-      if (!setA.has(elem)) {
-        result.add(elem);
-        break; // 一つ見つかれば十分
-      }
-    }
-  }
-
-  return result;
-}
+import type { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
+import type { CoxeterNode } from "./CoxeterNode";
 
 // 高速なセット比較関数（symmetricDifferenceが0かどうかだけを判定）
 function isSymmetricDifferenceEmpty<T>(setA: Set<T>, setB: Set<T>): boolean {
@@ -73,7 +28,7 @@ export class Polytope {
   // CoxeterNodeから多面体構造を構築する
   constructor(
     public diagram: CoxeterDynkinDiagram,
-    public parent: Set<Polytope> = new Set()
+    public parent: Set<Polytope> = new Set(),
   ) {}
 
   build() {
@@ -104,7 +59,7 @@ export class Polytope {
           nodesToProcess = this.collectConnectedNodes(
             node,
             diagram,
-            visitedNodes
+            visitedNodes,
           );
 
           this.nodeCache.set(cacheKey, new Set(nodesToProcess));
@@ -155,7 +110,7 @@ export class Polytope {
   private collectConnectedNodes(
     startNode: CoxeterNode,
     diagram: CoxeterDynkinDiagram,
-    visitedNodes: Set<CoxeterNode>
+    visitedNodes: Set<CoxeterNode>,
   ): Set<CoxeterNode> {
     const stack = [startNode];
     const result = new Set<CoxeterNode>([startNode]);
@@ -197,7 +152,7 @@ export class Polytope {
   }
 
   private findAlternativeSubpolytope(
-    subpolytope: Polytope
+    subpolytope: Polytope,
   ): Polytope | undefined {
     const targetSize = subpolytope.identicalNodeSets.size;
 
@@ -208,14 +163,14 @@ export class Polytope {
         (p) =>
           p !== subpolytope &&
           p.visibility &&
-          p.identicalNodeSets.size === targetSize
+          p.identicalNodeSets.size === targetSize,
       );
 
     for (const candidate of candidates) {
       if (
         isSymmetricDifferenceEmpty(
           candidate.identicalNodeSets,
-          subpolytope.identicalNodeSets
+          subpolytope.identicalNodeSets,
         )
       ) {
         return candidate;
@@ -235,7 +190,7 @@ export class Polytope {
       if (
         isSymmetricDifferenceEmpty(
           c.identicalNodeSets,
-          subpolytope.identicalNodeSets
+          subpolytope.identicalNodeSets,
         )
       ) {
         return false;
@@ -262,7 +217,7 @@ export class Polytope {
 
   private getCacheKey(
     node: CoxeterNode,
-    diagram: CoxeterDynkinDiagram
+    diagram: CoxeterDynkinDiagram,
   ): string {
     return `${node.coordinate}-${diagram.gensStr}`;
   }

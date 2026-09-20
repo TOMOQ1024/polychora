@@ -10,7 +10,7 @@ export class CoxeterDynkinDiagram {
 
   constructor(
     public labels: { [genPair: string]: [number, number] } = {},
-    public nodeMarks: { [gen: string]: string } = {}
+    public nodeMarks: { [gen: string]: string } = {},
   ) {
     this.gens = Object.keys(nodeMarks);
     this.gensStr = this.gens.join("");
@@ -20,7 +20,7 @@ export class CoxeterDynkinDiagram {
   static fromStringMatrix(matrix: string[][], toggles: string[]) {
     const diagram = new CoxeterDynkinDiagram();
     diagram.gens = Array.from({ length: matrix.length }, (_, i) =>
-      String.fromCharCode(97 + i)
+      String.fromCharCode(97 + i),
     );
     diagram.gensStr = diagram.gens.join("");
 
@@ -43,16 +43,16 @@ export class CoxeterDynkinDiagram {
     return diagram;
   }
 
-  calculateGroupType() {
+  calculateGroupType(): "finite" | "affine" | "indefinite" {
     // TODO: Schläflian の計算
+    // for (const g0 of this.gens) {
+    //   for (const g1 of this.gens) {
+    //     if (g0 === g1) continue;
+    //     const label = this.labels[g0 + g1];
+    //     if (label[0] / label[1] === 2) return "affine";
+    //   }
+    // }
     return "finite";
-    for (const g0 of this.gens) {
-      for (const g1 of this.gens) {
-        if (g0 === g1) continue;
-        const label = this.labels[g0 + g1];
-        if (label[0] / label[1] === 2) return "affine";
-      }
-    }
   }
 
   dropCache() {

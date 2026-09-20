@@ -1,6 +1,6 @@
 import { BufferGeometry } from "three";
-import { CoxeterNode } from "@/src/maths/CoxeterNode";
-import { CoxeterDynkinDiagram } from "@/src/maths/CoxeterDynkinDiagram";
+import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
+import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
 import { GetPositions } from "./Positions";
 import { GetRepresentativeNodes } from "./RepresentativeNodes";
@@ -12,7 +12,7 @@ import { GetRepresentativeNodes } from "./RepresentativeNodes";
  */
 export function CreatePolychoronGeometry(
   diagram: CoxeterDynkinDiagram,
-  dual: boolean
+  _dual: boolean,
 ) {
   diagram.dropCache();
   // 群構造の構築
@@ -67,7 +67,7 @@ export function CreatePolychoronGeometry(
   const { indices, ...attributes } = CreateAttributes(
     positions,
     polytope,
-    "solidframe-f"
+    "solidframe-f",
   );
   const geometry = new BufferGeometry();
   geometry.setIndex(indices);

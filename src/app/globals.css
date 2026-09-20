@@ -1,4 +1,4 @@
-@use "tailwindcss";
+@import "tailwindcss";
 
 :root {
   --header-height: 0px;
@@ -14,14 +14,14 @@
   --warning-color: #fa0;
   --error-color: #c00;
 
-  // ライトモード
+  /* ライトモード */
   &[data-theme="light"] {
     --background-color: white;
     --text-color: black;
     --border-color: black;
   }
 
-  // 明示的なダークモード
+  /* 明示的なダークモード */
   &[data-theme="dark"] {
     --background-color: black;
     --text-color: white;
@@ -32,7 +32,7 @@
 html {
   background-color: var(--background-color);
 
-  // CSS で初期背景色を設定（JS 実行前のフォールバック）
+  /* CSS で初期背景色を設定（JS 実行前のフォールバック） */
   @media (prefers-color-scheme: dark) {
     &:not([data-theme]) {
       background-color: black;
@@ -45,7 +45,7 @@ html {
   }
 }
 
-// テーマ切り替え時の transition
+/* テーマ切り替え時の transition */
 * {
   transition:
     background-color var(--theme-transition-duration) ease,
@@ -53,7 +53,7 @@ html {
     border-color var(--theme-transition-duration) ease;
 }
 
-// 初期読み込み時は transition を無効化
+/* 初期読み込み時は transition を無効化 */
 .no-transition,
 .no-transition * {
   transition: none !important;
@@ -113,4 +113,3 @@ a {
 .text-error {
   color: var(--error-color);
 }
-

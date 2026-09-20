@@ -21,9 +21,9 @@ import {
   VRButton,
   XRControllerModelFactory,
 } from "three/examples/jsm/Addons";
-import { CoxeterDynkinDiagram } from "@/src/maths/CoxeterDynkinDiagram";
-import { fragmentShader } from "../Shaders/FragmentShader";
-import { vertexShader } from "../Shaders/VertexShader";
+import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
+import { fragmentShader } from "@/shaders/FragmentShader";
+import { vertexShader } from "@/shaders/VertexShader";
 import { CreatePolychoronGeometry } from "./Geometry";
 
 export default class Core {
