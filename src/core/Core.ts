@@ -1,5 +1,6 @@
 import {
   AmbientLight,
+  DoubleSide,
   FrontSide,
   Group,
   Matrix4,
@@ -18,24 +19,21 @@ import {
 import {
   GLTFExporter,
   OrbitControls,
-  VRButton,
   XRControllerModelFactory,
 } from "three/examples/jsm/Addons";
-import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
+import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { fragmentShader } from "@/shaders/FragmentShader";
 import { vertexShader } from "@/shaders/VertexShader";
 import { CreatePolychoronGeometry } from "./Geometry";
 
 export default class Core {
   cvs: HTMLCanvasElement;
-  interval: NodeJS.Timeout | null = null;
+  private disposed = false;
   renderer: WebGLRenderer;
   camera: OrthographicCamera;
   vrCamera: PerspectiveCamera;
   scene: Scene;
   isVRMode: boolean = false;
-  vrButton: HTMLElement | null = null;
-  vrControllers: XRTargetRaySpace[] = [];
   controllerGrips: XRTargetRaySpace[] = [];
   polyGroup: Group = new Group();
 
@@ -56,62 +54,17 @@ export default class Core {
     abLen0: number;
     polyWorld0: Matrix4;
   } | null = null;
-  diagram = new CoxeterDynkinDiagram(
-    {
-      ab: [2, 1],
-      ba: [2, 1],
-      bc: [2, 1],
-      cb: [2, 1],
-      cd: [2, 1],
-      dc: [2, 1],
-      ad: [2, 1],
-      da: [2, 1],
-      ac: [2, 1],
-      ca: [2, 1],
-      bd: [2, 1],
-      db: [2, 1],
-      // ab: [2, 1],
-      // ba: [2, 1],
-      // bc: [3, 1],
-      // cb: [3, 1],
-      // cd: [3, 1],
-      // dc: [3, 1],
-      // ad: [3, 1],
-      // da: [3, 1],
-      // ac: [2, 1],
-      // ca: [2, 1],
-      // bd: [2, 1],
-      // db: [2, 1],
-    },
-    {
-      a: "x",
-      b: "x",
-      c: "x",
-      d: "x",
-    },
-  );
-  ctrls: OrbitControls;
+  readonly ctrls: OrbitControls;
   mesh: Mesh | null = null;
-  buildTime: number = 0;
   material = new RawShaderMaterial({
-    // side: DoubleSide,
     side: FrontSide,
-    uniforms: {
-      time: { value: 0 },
-    },
-    vertexShader: vertexShader,
-    fragmentShader: fragmentShader,
+    uniforms: { opacity: { value: 1 } },
+    vertexShader,
+    fragmentShader,
   });
-  isCompiled = false;
 
-  constructor(cvs: HTMLCanvasElement | undefined = undefined) {
-    if (cvs) {
-      this.cvs = cvs;
-    } else {
-      this.cvs = document.createElement("canvas") as HTMLCanvasElement;
-      this.cvs.width = 200;
-      this.cvs.height = 200;
-    }
+  constructor(cvs: HTMLCanvasElement) {
+    this.cvs = cvs;
     this.scene = new Scene();
 
     // OrthographicCameraをデフォルトに設定
@@ -137,88 +90,62 @@ export default class Core {
     this.ctrls = new OrbitControls(this.camera, this.renderer.domElement);
     // ライティング（見た目に必要最低限。オブジェクトは多胞体とコントローラのみ）
     this.scene.add(new AmbientLight());
-    // this.scene.add(new AxesHelper(10));
 
     this.scene.add(this.camera);
     this.scene.add(this.vrCamera);
     this.scene.add(this.polyGroup);
-    this.isCompiled = true;
-
-    // VRButtonを作成して一時的に保存（後で表示させる）
-    this.vrButton = VRButton.createButton(this.renderer);
-    this.vrButton.style.display = "none"; // 最初は非表示
-
-    // VRコントローラを初期化
     this.initVRControllers();
-  }
-
-  init(beginLoop = true) {
-    this.resizeCanvas();
-
-    if (beginLoop) {
-      this.beginLoop();
-    } else {
-      this.loop(0);
-    }
-  }
-
-  resizeCanvas() {
-    console.log("resize");
-    const wrapper = this.cvs.parentElement;
-    if (!wrapper) return;
-    const rect = wrapper.getBoundingClientRect();
-    this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.renderer.setSize(rect.width, rect.height, false);
-    const width = rect.width; // またはcanvas.width
-    const height = rect.height; // またはcanvas.height
-    const angle = 100;
-    this.camera.left = width / -2 / angle;
-    this.camera.right = width / 2 / angle;
-    this.camera.top = height / 2 / angle;
-    this.camera.bottom = height / -2 / angle;
-    this.camera.near = -angle;
-    this.camera.far = angle;
-    this.camera.updateProjectionMatrix();
-    this.loop(0);
-  }
-
-  beginLoop() {
-    this.setPolychoron();
-
-    // WebXRモードと通常モード共通のアニメーションループを設定
-    this.renderer.setAnimationLoop((time) => {
-      if (this.renderer.xr.isPresenting) {
-        // VRモード: より高いフレームレート
-        this.loop(time / 1000);
-        this.updateVRControllers();
-      } else {
-        // 通常モード
-        this.loop(1 / 60);
-      }
+    this.renderer.setAnimationLoop(() => {
+      if (this.renderer.xr.isPresenting) this.updateVRControllers();
+      this.render();
     });
   }
 
-  endLoop() {
-    if (this.interval) {
-      clearInterval(this.interval);
-      this.interval = null;
-    }
-    // アニメーションループを停止
-    this.renderer.setAnimationLoop(null);
+  resizeCanvas() {
+    const wrapper = this.cvs.parentElement;
+    if (!wrapper || this.disposed) return;
+    const { width, height } = wrapper.getBoundingClientRect();
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setSize(width, height, false);
+    const scale = 100;
+    this.camera.left = -width / (2 * scale);
+    this.camera.right = width / (2 * scale);
+    this.camera.top = height / (2 * scale);
+    this.camera.bottom = -height / (2 * scale);
+    this.camera.near = -scale;
+    this.camera.far = scale;
+    this.camera.updateProjectionMatrix();
+    this.render();
   }
 
-  loop(deltaTime: number) {
-    // console.log("loop");
-    if (this.renderer && this.isCompiled) {
-      const currentCamera = this.isVRMode ? this.vrCamera : this.camera;
-      this.renderer.render(this.scene, currentCamera);
+  private render() {
+    this.renderer.render(
+      this.scene,
+      this.isVRMode ? this.vrCamera : this.camera,
+    );
+  }
 
-      // VRモードでのデバッグ情報
-      if (this.isVRMode && this.renderer.xr.isPresenting) {
-        // console.log("VR rendering...", currentCamera.position);
-      }
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    this.ctrls.dispose();
+    this.mesh?.geometry.dispose();
+    this.material.dispose();
+    const session = this.renderer.xr.getSession();
+    if (session) {
+      void session
+        .end()
+        .catch(console.error)
+        .finally(() => this.renderer.dispose());
+    } else {
+      this.renderer.dispose();
     }
-    this.material.uniforms.time.value += deltaTime;
+  }
+
+  resetView() {
+    this.ctrls.reset();
+    this.resetPolyTransform();
   }
 
   // 多胞体の位置・回転・スケールを初期化
@@ -266,74 +193,38 @@ export default class Core {
     );
   }
 
-  setPolychoron() {
-    console.clear();
+  setPolychoron(diagram: CoxeterDynkinDiagram) {
     const startTime = performance.now();
-    const geometry = CreatePolychoronGeometry(this.diagram, false);
-    const endTime = performance.now();
-    const buildTime = endTime - startTime;
-    this.buildTime = buildTime;
+    const geometry = CreatePolychoronGeometry(diagram);
     if (this.mesh) {
+      this.mesh.geometry.dispose();
       this.mesh.geometry = geometry;
-      this.mesh.frustumCulled = false;
     } else {
       this.mesh = new Mesh(geometry, this.material);
-      // メッシュを適切なサイズにスケール
-      this.mesh.scale.set(0.5, 0.5, 0.5);
-      this.polyGroup.add(this.mesh);
+      this.mesh.scale.setScalar(0.5);
       this.mesh.frustumCulled = false;
+      this.polyGroup.add(this.mesh);
+    }
+    return performance.now() - startTime;
+  }
+
+  private initVRControllers() {
+    const factory = new XRControllerModelFactory();
+    for (const index of [0, 1]) {
+      const controller = this.renderer.xr.getController(index);
+      controller.addEventListener("selectstart", () =>
+        this.onSelectStart(index),
+      );
+      controller.addEventListener("selectend", () => this.onSelectEnd(index));
+      const grip = this.renderer.xr.getControllerGrip(index);
+      grip.add(factory.createControllerModel(grip));
+      this.scene.add(controller, grip);
+      this.controllerGrips.push(grip);
     }
   }
 
-  // VRコントローラを初期化
-  private initVRControllers(): void {
-    const controllerModelFactory = new XRControllerModelFactory();
-
-    // コントローラー1
-    const controller1 = this.renderer.xr.getController(0);
-    controller1.addEventListener("selectstart", this.onSelectStart.bind(this));
-    controller1.addEventListener("selectend", this.onSelectEnd.bind(this));
-    this.scene.add(controller1);
-    this.vrControllers.push(controller1);
-
-    const controllerGrip1 = this.renderer.xr.getControllerGrip(0);
-    controllerGrip1.add(
-      controllerModelFactory.createControllerModel(controllerGrip1),
-    );
-    this.scene.add(controllerGrip1);
-    this.controllerGrips.push(controllerGrip1);
-
-    // コントローラー2
-    const controller2 = this.renderer.xr.getController(1);
-    controller2.addEventListener("selectstart", this.onSelectStart.bind(this));
-    controller2.addEventListener("selectend", this.onSelectEnd.bind(this));
-    this.scene.add(controller2);
-    this.vrControllers.push(controller2);
-
-    const controllerGrip2 = this.renderer.xr.getControllerGrip(1);
-    controllerGrip2.add(
-      controllerModelFactory.createControllerModel(controllerGrip2),
-    );
-    this.scene.add(controllerGrip2);
-    this.controllerGrips.push(controllerGrip2);
-  }
-
-  // コントローラのイベントハンドラ
-  // biome-ignore lint/suspicious/noExplicitAny: unknown event
-  private onSelectStart(event: any): void {
-    const controller = event.target as XRTargetRaySpace;
-    const index = this.vrControllers.indexOf(controller);
-    if (index === -1) return;
-
-    // 近接チェック（任意）：コントローラが多胞体に近い時のみ掴む
+  private onSelectStart(index: number) {
     const grip: Object3D = this.controllerGrips[index];
-    // const controllerPos = new Vector3();
-    // controllerPos.setFromMatrixPosition(grip.matrixWorld);
-    // const polyPos = new Vector3();
-    // polyPos.setFromMatrixPosition(this.polyGroup.matrixWorld);
-    // const distance = controllerPos.distanceTo(polyPos);
-    // const maxGrabDistance = 1.0; // 1m以内なら掴める
-    // if (distance > maxGrabDistance) return;
 
     // 片手掴み開始
     const offsetMatrix = new Matrix4()
@@ -373,12 +264,7 @@ export default class Core {
     }
   }
 
-  // biome-ignore lint/suspicious/noExplicitAny: unknown event
-  private onSelectEnd(event: any): void {
-    const controller = event.target as XRTargetRaySpace;
-    const index = this.vrControllers.indexOf(controller);
-    if (index === -1) return;
-
+  private onSelectEnd(index: number) {
     if (this.controllerStates[index]) {
       this.controllerStates[index].grabbing = false;
     }
@@ -474,157 +360,94 @@ export default class Core {
     group.scale.copy(scl);
   }
 
-  // WebXRのVRモードを開始/停止
-  async toggleVRMode(): Promise<void> {
-    if (!this.renderer.xr.isPresenting) {
-      // VRモードを開始
-      try {
-        // Mixed Reality (passthrough)をリクエスト
-        const session = await navigator.xr?.requestSession("immersive-vr", {
-          requiredFeatures: ["local-floor"],
-          optionalFeatures: ["mixed-reality-passthrough"],
-        });
+  private changingVRSession = false;
 
-        if (session) {
-          // セッションイベントハンドラーを設定
-          session.addEventListener("end", () => {
-            this.isVRMode = false;
-            this.restoreNormalMode();
-            console.log("VRセッションが終了しました");
-          });
+  async toggleVRMode() {
+    if (this.disposed || this.changingVRSession) return;
+    this.changingVRSession = true;
 
-          await this.renderer.xr.setSession(session);
-          this.isVRMode = true;
-
-          // パススルーモードを有効化（対応している場合）
-          await this.enablePassthrough(session);
-
-          // VRモード用にカメラを調整
-          this.vrCamera.aspect = window.innerWidth / window.innerHeight;
-          this.vrCamera.updateProjectionMatrix();
-
-          // VRモードでは多胞体グループをユーザー前方に配置
-          this.polyGroup.position.set(0, 0, -2);
-
-          console.log("VRモードを開始しました");
-        }
-      } catch (error) {
-        console.error("VRモードの開始に失敗しました:", error);
-      }
-    } else {
-      // VRモードを停止
-      await this.renderer.xr.getSession()?.end();
-      this.isVRMode = false;
-      this.restoreNormalMode();
-      console.log("VRモードを終了しました");
-    }
-  }
-
-  // パススルーモードを有効化
-  // biome-ignore lint/suspicious/noExplicitAny: unknown session type
-  private async enablePassthrough(session: any): Promise<void> {
     try {
-      // パススルー機能の確認と有効化
-      if ("requestPassthrough" in session) {
-        await session.requestPassthrough();
-        console.log("パススルーモードを有効化しました");
-
-        // 背景を透明にしてパススルーを見えるようにする
-        this.scene.background = null;
-
-        // マテリアル設定（パススルー時は半透明・両面・深度はテストのみ）
-        this.material.transparent = true;
-        this.material.opacity = 0.85;
-        this.material.depthTest = true;
-        this.material.depthWrite = false;
-        this.material.side = 2; // DoubleSide
-        this.material.needsUpdate = true;
-        this.renderer.setClearAlpha(0);
-      } else if (
-        "environmentBlendMode" in session &&
-        session.environmentBlendMode === "additive"
-      ) {
-        console.log("Additive blending パススルーモードが利用可能です");
-        this.scene.background = null;
-        this.material.transparent = true;
-        this.material.opacity = 0.85;
-        this.material.depthTest = true;
-        this.material.depthWrite = false;
-        this.material.side = 2; // DoubleSide
-        this.material.needsUpdate = true;
-      } else {
-        console.log(
-          "パススルーモードは利用できませんが、VRモードは正常に動作します",
-        );
-        // 通常VRは不透明・両面・深度書き込みあり
-        this.material.transparent = false;
-        this.material.opacity = 1.0;
-        this.material.depthTest = true;
-        this.material.depthWrite = true;
-        this.material.side = 2; // DoubleSide
-        this.material.needsUpdate = true;
-        this.renderer.setClearAlpha(1);
+      const activeSession = this.renderer.xr.getSession();
+      if (activeSession) {
+        await activeSession.end();
+        return;
       }
-    } catch (error) {
-      console.log(
-        "パススルーモードの有効化に失敗しましたが、VRモードは継続されます:",
-        error,
+
+      const session = await navigator.xr?.requestSession("immersive-vr", {
+        requiredFeatures: ["local-floor"],
+        optionalFeatures: ["mixed-reality-passthrough"],
+      });
+      if (!session) return;
+      if (this.disposed) {
+        await session.end();
+        return;
+      }
+
+      let ended = false;
+      session.addEventListener(
+        "end",
+        () => {
+          ended = true;
+          this.isVRMode = false;
+          if (this.disposed) return;
+          this.setVRMaterial(false, false);
+          this.resetPolyTransform();
+        },
+        { once: true },
       );
-    }
-  }
 
-  // デバッグ用の参考オブジェクトを追加
-  private addDebugObjects(): void {
-    // 座標軸を表示（デバッグ用）
-    const { AxesHelper } = require("three");
-    const axesHelper = new AxesHelper(1);
-    axesHelper.position.set(0, 0, -1);
-    this.scene.add(axesHelper);
-
-    // 基準キューブを追加（サイズ感の参考用）
-    const { BoxGeometry, MeshBasicMaterial } = require("three");
-    const cubeGeometry = new BoxGeometry(0.1, 0.1, 0.1);
-    const cubeMaterial = new MeshBasicMaterial({
-      color: 0xff0000,
-      wireframe: true,
-    });
-    const cube = new Mesh(cubeGeometry, cubeMaterial);
-    cube.position.set(0.5, 0, -1.5);
-    this.scene.add(cube);
-  }
-
-  // 通常モードに戻す
-  private restoreNormalMode(): void {
-    // 背景を元に戻す（必要に応じて）
-    // this.scene.background = new THREE.Color(0x000000);
-
-    // マテリアルの設定を通常に戻す
-    this.material.transparent = false;
-    this.material.opacity = 1.0;
-    this.material.depthTest = true;
-    this.material.depthWrite = true;
-    this.material.side = 2; // DoubleSide（通常描画の互換のため）
-    this.material.needsUpdate = true;
-
-    // メッシュの位置を元に戻す
-    if (this.mesh) {
-      this.mesh.position.set(0, 0, 0);
-    }
-
-    console.log("通常モードに戻しました");
-  }
-
-  // WebXRの可用性をチェック
-  async checkWebXRSupport(): Promise<boolean> {
-    if ("xr" in navigator) {
       try {
-        const supported =
-          await navigator.xr?.isSessionSupported("immersive-vr");
-        return supported || false;
-      } catch {
-        return false;
+        await this.renderer.xr.setSession(session);
+      } catch (error) {
+        if (!ended) await session.end().catch(console.error);
+        throw error;
+      }
+      if (ended || this.disposed) return;
+
+      this.isVRMode = true;
+      this.vrCamera.aspect = window.innerWidth / window.innerHeight;
+      this.vrCamera.updateProjectionMatrix();
+      this.polyGroup.position.set(0, 0, -2);
+      this.setVRMaterial(true, false);
+
+      const passthrough = await this.requestPassthrough(session);
+      if (!ended && !this.disposed) this.setVRMaterial(true, passthrough);
+    } finally {
+      this.changingVRSession = false;
+    }
+  }
+
+  private async requestPassthrough(
+    session: XRSession & { requestPassthrough?: () => Promise<void> },
+  ) {
+    if (session.requestPassthrough) {
+      try {
+        await session.requestPassthrough();
+        return true;
+      } catch (error) {
+        console.warn("パススルーを有効化できませんでした。", error);
       }
     }
-    return false;
+    return (
+      session.environmentBlendMode === "additive" ||
+      session.environmentBlendMode === "alpha-blend"
+    );
+  }
+
+  private setVRMaterial(inVR: boolean, passthrough: boolean) {
+    this.material.transparent = passthrough;
+    this.material.uniforms.opacity.value = passthrough ? 0.85 : 1;
+    this.material.depthWrite = !passthrough;
+    this.material.side = inVR ? DoubleSide : FrontSide;
+    this.material.needsUpdate = true;
+    this.renderer.setClearAlpha(inVR && !passthrough ? 1 : 0);
+  }
+
+  async checkWebXRSupport() {
+    try {
+      return (await navigator.xr?.isSessionSupported("immersive-vr")) ?? false;
+    } catch {
+      return false;
+    }
   }
 }

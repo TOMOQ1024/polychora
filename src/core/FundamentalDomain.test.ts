@@ -1,6 +1,8 @@
 import { getCombinations } from "@/maths/CombinationUtils";
 import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
+import { CoxeterNode } from "@/maths/CoxeterNode";
 import { GetFundamentalDomain } from "./FundamentalDomain";
+import { CreatePolychoronGeometry } from "./Geometry";
 
 const generators = ["a", "b", "c", "d"];
 const pairs = getCombinations(generators, 2).map((pair) => pair.join(""));
@@ -76,3 +78,20 @@ test.each(getCombinations(generators, 3))(
     expect(() => GetFundamentalDomain(diagram)).toThrow("positive definite");
   },
 );
+
+test("rejects an affine diagram before expanding the group graph", () => {
+  const diagram = buildDiagram({
+    ab: [3, 1],
+    bc: [3, 1],
+    ac: [3, 1],
+  }).toggleNode("d");
+  const build = jest.spyOn(CoxeterNode.prototype, "build");
+  try {
+    expect(() => CreatePolychoronGeometry(diagram)).toThrow(
+      "positive definite",
+    );
+    expect(build).not.toHaveBeenCalled();
+  } finally {
+    build.mockRestore();
+  }
+});

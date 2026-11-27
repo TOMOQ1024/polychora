@@ -1,134 +1,78 @@
-import { getCombinations } from "./CombinationUtils";
 import type { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
 import { Polytope } from "./Polytope";
 
 export class CoxeterNode {
-  siblings: { [gen: string]: CoxeterNode | null } = {};
-  polytopes: Polytope[] = [];
+  readonly siblings: Record<string, CoxeterNode | null>;
+  readonly polytopes: Polytope[] = [];
   identicalNodes: Set<CoxeterNode> = new Set([this]);
 
-  static readonly MAX_NODES = 10000;
+  static readonly MAX_PENDING_NODES = 10000;
 
   constructor(
-    public diagram: CoxeterDynkinDiagram,
-    public coordinate: string = "",
-    public root: CoxeterNode = this,
+    readonly diagram: CoxeterDynkinDiagram,
+    readonly coordinate = "",
   ) {
-    for (const genPair in this.diagram.labels) {
-      for (let i = 0; i < genPair.length; i++) {
-        this.siblings[genPair[i]] = null;
-      }
-    }
-    for (const genPair in this.diagram.labels) {
-      this.diagram.labels[genPair.split("").reverse().join("")] =
-        this.diagram.labels[genPair];
-    }
+    this.siblings = Object.fromEntries(diagram.gens.map((gen) => [gen, null]));
   }
 
   build() {
-    const nodesToSearch: CoxeterNode[] = [this];
-    let n: CoxeterNode | null;
-    let node: CoxeterNode;
-    while (nodesToSearch.length > 0) {
-      node = nodesToSearch.shift()!;
-      for (const gen in this.siblings) {
-        n = node.addSiblingIfNotExist(gen);
-        if (n) nodesToSearch.push(n);
+    const queue: CoxeterNode[] = [this];
+    for (let index = 0; index < queue.length; index++) {
+      for (const gen of this.diagram.gens) {
+        const neighbor = queue[index].addSiblingIfNotExist(gen);
+        if (neighbor) queue.push(neighbor);
       }
-      if (nodesToSearch.length > CoxeterNode.MAX_NODES) {
+      if (queue.length - index - 1 > CoxeterNode.MAX_PENDING_NODES) {
         throw new Error("Too many nodes to search");
       }
     }
     return this;
   }
 
-  nodes(gens: string[] = Object.keys(this.siblings)) {
-    const searchedNodes: { [coordinate: string]: CoxeterNode } = {};
-    const nodesToSearch: CoxeterNode[] = [this];
+  nodes(gens = this.diagram.gens) {
+    const searchedNodes: Record<string, CoxeterNode> = {};
+    const queue: CoxeterNode[] = [this];
 
-    while (nodesToSearch.length > 0) {
-      const currentNode = nodesToSearch.shift()!;
-
+    for (let index = 0; index < queue.length; index++) {
       for (const gen of gens) {
-        const sibling = currentNode.siblings[gen];
+        const sibling = queue[index].siblings[gen];
         if (sibling && !searchedNodes[sibling.coordinate]) {
           searchedNodes[sibling.coordinate] = sibling;
-          nodesToSearch.push(sibling);
+          queue.push(sibling);
         }
       }
     }
-
     return searchedNodes;
   }
 
-  clone() {
-    const searchedNodes = new Set([""]);
-    if (!this.isSolved(undefined, searchedNodes)) return null;
-
-    const nodes: CoxeterNode[] = [];
-    const root = this.root;
-    for (const sn in searchedNodes) {
-      nodes.push(new CoxeterNode(this.diagram, sn));
-    }
-    for (const sn in searchedNodes) {
-      const t = root.getNodeAt(sn)!;
-      const n = nodes.find((v) => v.coordinate === sn)!;
-      for (const gen in this.siblings) {
-        n.siblings[gen] = nodes.find(
-          (v) => v.coordinate === t.getNodeAt(gen)!.coordinate,
-        )!;
-      }
-      nodes.push(n);
-    }
-    return nodes[0];
-  }
-
-  getNodeAt(path: string) {
-    let n: CoxeterNode | null = this;
-    for (let i = 0; i < path.length && n; i++) {
-      let flag = false;
-      for (const gen in this.siblings) {
-        if (path[i] === gen) {
-          n = n!.siblings[gen];
-          flag = true;
-        }
-      }
-      if (!flag) return null;
-    }
-    return n;
-  }
-
-  addSiblingIfNotExist(gen: string) {
+  private addSiblingIfNotExist(gen: string) {
     if (this.siblings[gen]) return null;
-    let t: CoxeterNode | null;
-    for (const gen2 in this.siblings) {
-      if (gen2 === gen) continue;
-      const foundNode = this.getNodeAt(
-        `${gen2}${gen}`
-          .repeat(this.diagram.labels[`${gen2}${gen}`][0])
-          .slice(0, -1),
-      );
-      if (foundNode) {
-        t = foundNode;
-        this.siblings[gen] = t;
-        t.siblings[gen] = this;
-        if (this.diagram.nodeMarks[gen] === "o") {
-          t.identicalNodes = this.identicalNodes.add(t);
-        }
+
+    for (const other of this.diagram.gens) {
+      if (other === gen) continue;
+      // (other · gen)^m = 1 から、すでに作られた最後の辺を閉じる。
+      const [order] = this.diagram.labels[other + gen];
+      let neighbor: CoxeterNode | null = this;
+      for (let i = 0; i < 2 * order - 1 && neighbor; i++) {
+        neighbor = neighbor.siblings[i % 2 === 0 ? other : gen];
+      }
+      if (neighbor) {
+        this.link(gen, neighbor);
         return null;
       }
     }
-    const n = new CoxeterNode(
-      this.diagram,
-      `${this.coordinate}${gen}`,
-      this.root,
-    );
+
+    const neighbor = new CoxeterNode(this.diagram, this.coordinate + gen);
+    this.link(gen, neighbor);
+    return neighbor;
+  }
+
+  private link(gen: string, neighbor: CoxeterNode) {
+    this.siblings[gen] = neighbor;
+    neighbor.siblings[gen] = this;
     if (this.diagram.nodeMarks[gen] === "o") {
-      n.identicalNodes = this.identicalNodes.add(n);
+      neighbor.identicalNodes = this.identicalNodes.add(neighbor);
     }
-    this.siblings[gen] = n;
-    n.siblings[gen] = this;
-    return n;
   }
 
   buildPolytope() {
@@ -139,42 +83,10 @@ export class CoxeterNode {
       polytope.identicalNodeSets.add(node.identicalNodes);
     }
     polytope.build();
-
     return polytope;
   }
 
-  isSolved(maxDepth: number = 100000, visitedNodes = new Set<string>([""])) {
-    const stack: { node: CoxeterNode; depth: number }[] = [
-      { node: this, depth: maxDepth },
-    ];
-
-    while (stack.length > 0) {
-      const { node, depth } = stack.pop()!;
-      if (depth === 0) {
-        return true;
-      }
-
-      if (Object.keys(node.siblings).some((gen) => !node.siblings[gen])) {
-        return false;
-      }
-
-      for (const gen in node.siblings) {
-        const sib = node.siblings[gen]!;
-        if (!visitedNodes.has(sib.coordinate)) {
-          visitedNodes.add(sib.coordinate);
-          stack.push({ node: sib, depth: depth - 1 });
-        }
-      }
-    }
-
-    return true;
-  }
-
-  /**
-   * coordinateの長さに基づく偶奇性
-   * @returns 0 (偶数) or 1 (奇数)
-   */
-  getParity(): number {
+  getParity() {
     return this.coordinate.length % 2;
   }
 }

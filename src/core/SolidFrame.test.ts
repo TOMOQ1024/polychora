@@ -111,7 +111,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "x", b: "x", c: "x", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
@@ -140,7 +140,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "x", b: "x", c: "o", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
@@ -169,7 +169,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "x", b: "x", c: "o", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
@@ -198,7 +198,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "x", b: "o", c: "x", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
@@ -227,7 +227,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "o", b: "x", c: "x", d: "o" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     expect(errorSpy).not.toHaveBeenCalled();
 
     const indices = geometry.getIndex()?.array ?? [];
@@ -256,7 +256,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "o", b: "x", c: "x", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     const indices = geometry.getIndex()?.array ?? [];
     const positions = geometry.getAttribute("position")?.array;
     const orientation = evaluateMeshOrientation(indices, positions);
@@ -282,7 +282,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "x", b: "o", c: "o", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     const indices = geometry.getIndex()?.array ?? [];
     const positions = geometry.getAttribute("position")?.array;
     const orientation = evaluateMeshOrientation(indices, positions);
@@ -308,7 +308,7 @@ describe("SolidFrame Geometry test", () => {
       },
       { a: "o", b: "o", c: "o", d: "x" },
     );
-    const geometry = CreatePolychoronGeometry(diag, false);
+    const geometry = CreatePolychoronGeometry(diag);
     const indices = geometry.getIndex()?.array ?? [];
     const positions = geometry.getAttribute("position").array;
     expect(positions.length).toBeGreaterThan(0);

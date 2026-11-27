@@ -1,26 +1,10 @@
 import { BufferAttribute, type Vector3 } from "three";
 import type { CoxeterNode } from "@/maths/CoxeterNode";
-import { MobiusGyrovectorSphericalSpace3 } from "@/maths/MobiusGyrovectorSphericalSpace3";
+import { mean, mix } from "@/maths/MobiusGyrovectorSphericalSpace3";
 import { calculatePermutationParity } from "@/maths/Permutation/CalculatePermutationParity";
 import type { Polytope } from "@/maths/Polytope";
 
-// 共通の色定義を定数として抽出
-export const POLYGON_COLORS = {
-  ab: [1, 1, 0.9],
-  ba: [1, 1, 0.9],
-  bc: [1, 0.9, 1],
-  cb: [1, 0.9, 1],
-  cd: [0.9, 1, 1],
-  dc: [0.9, 1, 1],
-  da: [0.95, 0.95, 1],
-  ad: [0.95, 0.95, 1],
-  ac: [0.95, 1, 0.95],
-  ca: [0.95, 1, 0.95],
-  bd: [1, 0.95, 0.95],
-  db: [1, 0.95, 0.95],
-} as const;
-
-export const SOLID_COLORS = {
+const SOLID_COLORS = {
   ab: [1, 1, 0.6],
   ba: [1, 1, 0.6],
   bc: [1, 0.6, 1],
@@ -62,108 +46,11 @@ function getMeanPosition(
   identicalNodeSets: Set<Set<CoxeterNode>>,
   positionMap: { [key: string]: Vector3 },
 ): Vector3 {
-  return MobiusGyrovectorSphericalSpace3.mean(
+  return mean(
     ...[...identicalNodeSets.values()].map(
-      (nodeSet) => positionMap[getCanonicalNode(nodeSet)?.coordinate ?? ""],
+      (nodeSet) => positionMap[getCanonicalNode(nodeSet).coordinate],
     ),
   );
-}
-
-/**
- * 透明な属性を作成する
- */
-function createTransparentAttributes(
-  polygons: Set<Polytope>,
-  positionMap: { [key: string]: Vector3 },
-) {
-  const indices: number[] = [];
-  const vertices: number[] = [];
-  const uvs: number[] = [];
-  const UV_DIV = 10;
-  let indexOffset = 0;
-
-  for (const polygon of polygons) {
-    const vertexCount = polygon.identicalNodeSets.size;
-    indices.push(...createPolygonIndices(vertexCount, indexOffset));
-
-    for (let j = 0; j < vertexCount; j++) {
-      const nodeSet = [...polygon.identicalNodeSets.values()][j];
-      const node = [...nodeSet.values()][0];
-      vertices.push(...positionMap[node.coordinate].toArray());
-
-      const n = vertexCount >= 100 ? 0 : vertexCount;
-      uvs.push(
-        (Math.cos((j * 2 * Math.PI) / n) / 2 + 0.5 + (n % UV_DIV)) / UV_DIV,
-        (Math.sin((j * 2 * Math.PI) / n) / 2 + 0.5 + Math.floor(n / UV_DIV)) /
-          UV_DIV,
-      );
-    }
-    indexOffset += vertexCount;
-  }
-
-  return {
-    position: new BufferAttribute(new Float32Array(vertices), 3),
-    uv: new BufferAttribute(new Float32Array(uvs), 2),
-    indices: new BufferAttribute(new Uint32Array(indices), 1),
-  };
-}
-
-/**
- * フレーム属性を作成する
- */
-function createFrameAttributes(
-  polygons: Set<Polytope>,
-  positionMap: { [key: string]: Vector3 },
-) {
-  const indices: number[] = [];
-  const vertices: number[] = [];
-  const colors: number[] = [];
-  let indexOffset = 0;
-
-  for (const polygon of polygons) {
-    const color = POLYGON_COLORS[
-      polygon.diagram.gens.join("") as keyof typeof POLYGON_COLORS
-    ] ?? [1, 1, 1];
-    const vertexCount = polygon.identicalNodeSets.size;
-    const meanPos = getMeanPosition(polygon.identicalNodeSets, positionMap);
-
-    for (let j = 0; j < vertexCount; j++) {
-      const k = (j + 1) % vertexCount;
-      indices.push(
-        indexOffset + j,
-        indexOffset + k,
-        indexOffset + k + vertexCount,
-        indexOffset + j,
-        indexOffset + k + vertexCount,
-        indexOffset + j + vertexCount,
-      );
-
-      const nodeSet = [...polygon.identicalNodeSets.values()][j];
-      const node = [...nodeSet.values()][0];
-      vertices.push(...positionMap[node.coordinate].toArray());
-      colors.push(...color.map((c) => c * 0.1), 1);
-    }
-
-    for (let j = 0; j < vertexCount; j++) {
-      const nodeSet = [...polygon.identicalNodeSets.values()][j];
-      const node = [...nodeSet.values()][0];
-      vertices.push(
-        ...MobiusGyrovectorSphericalSpace3.mix(
-          positionMap[node.coordinate],
-          meanPos,
-          0.1,
-        ).toArray(),
-      );
-      colors.push(...color.map(() => 1), 1);
-    }
-    indexOffset += vertexCount * 2;
-  }
-
-  return {
-    position: new BufferAttribute(new Float32Array(vertices), 3),
-    color: new BufferAttribute(new Float32Array(colors), 4),
-    indices: new BufferAttribute(new Uint32Array(indices), 1),
-  };
 }
 
 /**
@@ -171,7 +58,7 @@ function createFrameAttributes(
  * Coxeter群の放物型部分群の剰余類において極小長代表元は一意に存在し、
  * 幾何学的頂点固有の不変な代数的代表元となる。
  */
-export function getCanonicalNode(nodes: Iterable<CoxeterNode>): CoxeterNode {
+function getCanonicalNode(nodes: Iterable<CoxeterNode>): CoxeterNode {
   let canonical: CoxeterNode | null = null;
   for (const node of nodes) {
     if (!canonical) {
@@ -185,13 +72,15 @@ export function getCanonicalNode(nodes: Iterable<CoxeterNode>): CoxeterNode {
       canonical = node;
     }
   }
-  return canonical!;
+  if (!canonical)
+    throw new Error("Cannot choose a representative of an empty vertex set");
+  return canonical;
 }
 
 /**
  * 立体フレーム属性を作成する（純代数理論による向き決定）
  */
-function createSolidFrameFAttributes(
+function createSolidFrameAttributes(
   polytope: Polytope,
   polygons: Set<Polytope>,
   positionMap: { [key: string]: Vector3 },
@@ -214,9 +103,7 @@ function createSolidFrameFAttributes(
       const canonical = getCanonicalNode(nodeSet);
       const vertex = positionMap[canonical.coordinate];
       const idx = positions.length / 3;
-      positions.push(
-        ...MobiusGyrovectorSphericalSpace3.mix(vertex, meanPos, 0.1).toArray(),
-      );
+      positions.push(...mix(vertex, meanPos, 0.1).toArray());
       colors.push(...color, 1);
 
       // 幾何学的頂点に属するすべてのノードに同一インデックスをマップ
@@ -450,9 +337,10 @@ function createSolidFrameFAttributes(
     const visitedCells = new Set<Polytope>([rootCell]);
     const cellQueue = [rootCell];
 
-    while (cellQueue.length > 0) {
-      const curCell = cellQueue.shift()!;
-      const curMesh = cellMeshMap.get(curCell)!;
+    for (let i = 0; i < cellQueue.length; i++) {
+      const curCell = cellQueue[i];
+      const curMesh = cellMeshMap.get(curCell);
+      if (!curMesh) continue;
 
       // curCell の全有向辺を Set に登録
       const curDirectedEdges = new Set<ReturnType<typeof getDirectedEdgeKey>>();
@@ -465,15 +353,9 @@ function createSolidFrameFAttributes(
       // curCell の各面を通じて隣接胞を探索
       for (const polygon of curCell.children) {
         for (const parent of polygon.parent) {
-          if (
-            parent === curCell ||
-            visitedCells.has(parent) ||
-            !cellMeshMap.has(parent)
-          )
-            continue;
-
-          const neighborCell = parent;
-          const neighborMesh = cellMeshMap.get(neighborCell)!;
+          if (parent === curCell || visitedCells.has(parent)) continue;
+          const neighborMesh = cellMeshMap.get(parent);
+          if (!neighborMesh) continue;
 
           // curCell と neighborCell が共有する面の頂点対で有向辺を照合
           let needFlip = false;
@@ -505,8 +387,8 @@ function createSolidFrameFAttributes(
             }
           }
 
-          visitedCells.add(neighborCell);
-          cellQueue.push(neighborCell);
+          visitedCells.add(parent);
+          cellQueue.push(parent);
         }
       }
     }
@@ -694,168 +576,18 @@ function createSolidFrameFAttributes(
   };
 }
 
-/**
- * 立体フレーム属性を作成する
- */
-function createSolidFrameCAttributes(
-  polytope: Polytope,
-  polyhedra: Set<Polytope>,
-  positionMap: { [key: string]: Vector3 },
-) {
-  const indexMap = new Map<Polytope, Map<CoxeterNode, number>>();
-  const indices: number[] = [];
-  const positions: number[] = [];
-  const colors: number[] = [];
-
-  // 頂点とインデックスの初期化
-  for (const polyhedron of polyhedra) {
-    const cellMap = new Map<CoxeterNode, number>();
-    indexMap.set(polyhedron, cellMap);
-    const meanPos = getMeanPosition(polyhedron.identicalNodeSets, positionMap);
-    const color = SOLID_COLORS[
-      polyhedron.diagram.gens.join("") as keyof typeof SOLID_COLORS
-    ] ?? [1, 1, 1];
-
-    for (const nodeSet of polyhedron.identicalNodeSets) {
-      const canonical = getCanonicalNode(nodeSet);
-      const vertex = positionMap[canonical.coordinate];
-      const idx = positions.length / 3;
-      positions.push(
-        ...MobiusGyrovectorSphericalSpace3.mix(vertex, meanPos, 0.1).toArray(),
-      );
-      colors.push(...color, 1);
-
-      for (const node of nodeSet) {
-        cellMap.set(node, idx);
-      }
-    }
-  }
-
-  // エッジの処理
-  for (const polyhedron of polytope.children) {
-    const searchedEdges = new Set<Polytope>();
-    for (const polygon of polyhedron.children) {
-      for (const [sibling, edge] of polygon.siblings) {
-        if (searchedEdges.has(edge)) continue;
-        if (
-          sibling.identicalNodeSets.difference(polyhedron.identicalNodeSets)
-            .size > 0
-        )
-          continue;
-
-        searchedEdges.add(edge);
-        const [s, e] = [...edge.identicalNodeSets.values()].map((n) =>
-          getCanonicalNode(n),
-        );
-        indices.push(
-          indexMap.get(polyhedron)?.get(s) ?? -1,
-          indexMap.get(sibling)?.get(s) ?? -1,
-          indexMap.get(polyhedron)?.get(e) ?? -1,
-          indexMap.get(sibling)?.get(s) ?? -1,
-          indexMap.get(sibling)?.get(e) ?? -1,
-          indexMap.get(polyhedron)?.get(e) ?? -1,
-        );
-      }
-    }
-  }
-
-  // 頂点の処理
-  for (const polyhedron of polytope.children) {
-    const searchedVertices = new Set<Polytope>();
-    for (const polygon of polyhedron.children) {
-      for (const edge of polygon.children) {
-        for (const vertex of edge.children) {
-          if (searchedVertices.has(vertex)) continue;
-          if (
-            vertex.identicalNodeSets.difference(polyhedron.identicalNodeSets)
-              .size > 0
-          )
-            continue;
-
-          searchedVertices.add(vertex);
-          const faces = new Set<Polytope>([polygon]);
-          const edges = new Set<Polytope>();
-          let currentFace: Polytope | undefined = polygon;
-
-          while (true) {
-            const nextEdgeAndFace: [Polytope, Polytope] | undefined = [
-              ...(currentFace?.siblings ?? []),
-            ].find(
-              ([sibling, joint]) =>
-                !edges.has(joint) &&
-                joint.children.has(vertex) &&
-                sibling.identicalNodeSets.difference(
-                  polyhedron.identicalNodeSets,
-                ).size === 0,
-            );
-
-            if (!nextEdgeAndFace) break;
-            const [nextFace, nextEdge]: [Polytope, Polytope] = nextEdgeAndFace;
-
-            if (faces.has(nextFace)) break;
-            if (nextFace.visibility) faces.add(nextFace);
-            edges.add(nextEdge);
-            currentFace = nextFace;
-          }
-
-          const vertexNode = getCanonicalNode(
-            [...vertex.identicalNodeSets.values()][0],
-          );
-          const vertexIndices = [...faces].map(
-            (f) => indexMap.get(f)?.get(vertexNode) ?? -1,
-          );
-
-          indices.push(
-            ...createPolygonIndices(vertexIndices.length, 0).map(
-              (i) => vertexIndices[i],
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  return {
-    position: new BufferAttribute(new Float32Array(positions), 3),
-    color: new BufferAttribute(new Float32Array(colors), 4),
-    indices: new BufferAttribute(new Uint32Array(indices), 1),
-  };
-}
-
-/**
- * 属性を作成する
- */
+/** 射影済みの頂点から各胞のフレームを組み立てる。 */
 export function CreateAttributes(
-  positionMap: { [key: string]: Vector3 },
+  positionMap: Record<string, Vector3>,
   polytope: Polytope,
-  mode: "transparent" | "frame" | "solidframe-f" | "solidframe-c",
 ) {
   const polygons = new Set<Polytope>();
   for (const node of polytope.nodes) {
-    for (const polytope of node.polytopes) {
-      if (polytope.diagram.getDimension() === 2 && polytope.visibility) {
-        polygons.add(polytope);
+    for (const face of node.polytopes) {
+      if (face.visibility && face.diagram.getDimension() === 2) {
+        polygons.add(face);
       }
     }
   }
-
-  switch (mode) {
-    case "transparent":
-      return createTransparentAttributes(polygons, positionMap);
-    case "frame":
-      return createFrameAttributes(polygons, positionMap);
-    case "solidframe-f":
-      return createSolidFrameFAttributes(polytope, polygons, positionMap);
-    case "solidframe-c": {
-      const cells = new Set<Polytope>();
-      for (const node of polytope.nodes) {
-        for (const polytope of node.polytopes) {
-          if (polytope.diagram.getDimension() === 3 && polytope.visibility) {
-            cells.add(polytope);
-          }
-        }
-      }
-      return createSolidFrameCAttributes(polytope, cells, positionMap);
-    }
-  }
+  return createSolidFrameAttributes(polytope, polygons, positionMap);
 }

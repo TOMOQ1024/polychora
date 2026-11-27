@@ -22,8 +22,7 @@ export function GetFundamentalDomain(diagram: CoxeterDynkinDiagram) {
 
     for (let j = 0; j < i; j++) {
       const other = generators[j];
-      const label =
-        diagram.labels[generator + other] ?? diagram.labels[other + generator];
+      const label = diagram.labels[generator + other];
       const angle = label ? (Math.PI * label[1]) / label[0] : NaN;
       if (!(angle > 0 && angle < Math.PI)) {
         throw new Error(

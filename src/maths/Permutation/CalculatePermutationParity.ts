@@ -5,8 +5,8 @@
  * @returns 0 なら偶置換、1 なら奇置換
  */
 export function calculatePermutationParity(
-  from: string[],
-  to: string[],
+  from: readonly string[],
+  to: readonly string[],
 ): number {
   // 要素が同じであることを確認
   if (from.length !== to.length) {

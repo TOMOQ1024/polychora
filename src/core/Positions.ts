@@ -1,16 +1,14 @@
 import type { Vector4 } from "three";
-import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import type { CoxeterNode } from "@/maths/CoxeterNode";
-import { GetFundamentalDomain } from "./FundamentalDomain";
+import type { GetFundamentalDomain } from "./FundamentalDomain";
 
 /**
  * 基本領域の初期点に鏡映を適用し、S³ 上の頂点座標を得る。
  */
 export function GetPositions(
   representativeNodes: Set<CoxeterNode>,
-  diagram: CoxeterDynkinDiagram,
+  { normals, seed }: ReturnType<typeof GetFundamentalDomain>,
 ): Record<string, Vector4> {
-  const { normals, seed } = GetFundamentalDomain(diagram);
   const positions: Record<string, Vector4> = { "": seed };
 
   for (const { coordinate } of representativeNodes) {

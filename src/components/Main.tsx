@@ -1,185 +1,84 @@
-import { useSearchParams } from "next/navigation";
+"use client";
+
 import { useCallback, useEffect, useState } from "react";
-import { Matrix4 } from "three";
 import type Core from "@/core/Core";
 import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import Canvas from "./Canvas";
 import ControlButtons from "./ControlButtons";
-import ControlPanel from "./ControlPanel";
+import ControlPanel, { type BuildStatus } from "./ControlPanel";
 
-function computeSchlafliMatrixDeterminant(core: Core): number {
-  const labels = core.diagram.labels;
-  const mat = new Matrix4();
-  mat.set(
-    2,
-    -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
-    -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
-    -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
-
-    -2 * Math.cos((Math.PI / labels.ab[0]) * labels.ab[1]),
-    2,
-    -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
-    -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
-
-    -2 * Math.cos((Math.PI / labels.ac[0]) * labels.ac[1]),
-    -2 * Math.cos((Math.PI / labels.bc[0]) * labels.bc[1]),
-    2,
-    -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
-
-    -2 * Math.cos((Math.PI / labels.ad[0]) * labels.ad[1]),
-    -2 * Math.cos((Math.PI / labels.bd[0]) * labels.bd[1]),
-    -2 * Math.cos((Math.PI / labels.cd[0]) * labels.cd[1]),
-    2,
+function initialDiagram() {
+  return new CoxeterDynkinDiagram(
+    { ab: [4, 1], bc: [3, 1], cd: [3, 1], ac: [2, 1], ad: [2, 1], bd: [2, 1] },
+    { a: "x", b: "x", c: "x", d: "x" },
   );
-
-  return mat.determinant();
 }
 
 export default function Main() {
-  const [core, setCore] = useState<Core>();
-  const [diagram, setDiagram] = useState<CoxeterDynkinDiagram>(
-    new CoxeterDynkinDiagram(
-      {
-        ab: [4, 1],
-        ba: [2, 1],
-        bc: [3, 1],
-        cb: [2, 1],
-        cd: [3, 1],
-        dc: [2, 1],
-        ad: [2, 1],
-        da: [2, 1],
-        ac: [2, 1],
-        ca: [2, 1],
-        bd: [2, 1],
-        db: [2, 1],
-        // ab: [2, 1],
-        // ba: [2, 1],
-        // bc: [3, 1],
-        // cb: [3, 1],
-        // cd: [3, 1],
-        // dc: [3, 1],
-        // ad: [3, 1],
-        // da: [3, 1],
-        // ac: [2, 1],
-        // ca: [2, 1],
-        // bd: [2, 1],
-        // db: [2, 1],
-      },
-      {
-        a: "x",
-        b: "x",
-        c: "x",
-        d: "x",
-      },
-    ),
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [buildTime, setBuildTime] = useState(0);
-  const [hasLoadedFromParams, setHasLoadedFromParams] = useState(false);
+  const [core, setCore] = useState<Core | null>(null);
+  const [buildRequest, setBuildRequest] = useState(() => ({
+    diagram: initialDiagram(),
+  }));
+  const [status, setStatus] = useState<BuildStatus>({ state: "pending" });
 
-  const searchParams = useSearchParams();
+  const reportError = useCallback((error: unknown) => {
+    setStatus({
+      state: "error",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }, []);
 
-  // クエリパラメータから状態を読み込む（初回のみ）
+  const requestBuild = useCallback(() => {
+    setBuildRequest(({ diagram }) => ({ diagram }));
+  }, []);
+
   useEffect(() => {
-    if (searchParams && !hasLoadedFromParams) {
-      // ここでクエリパラメータから初期状態を読み込む処理を追加
-      setHasLoadedFromParams(true);
-    }
-  }, [searchParams, hasLoadedFromParams]);
-
-  const handleBuild = useCallback(async () => {
     if (!core) return;
+    setStatus({ state: "pending" });
 
-    try {
-      core.diagram.dropCache();
-      const det = computeSchlafliMatrixDeterminant(core);
-      if (core.diagram.isVolumeless()) {
-        setError(
-          "多胞体の次元が4未満です．低次元多胞体の生成は今後の開発で対応予定です．",
-        );
-      } else if (det <= 0) {
-        setError("頂点数が有限ではありません");
-      } else {
-        setError(null);
-        setBuildTime(0);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        core.setPolychoron();
-        setBuildTime(core.buildTime);
+    // 入力途中の連続した変更をまとめ、重い生成の前に表示を更新する。
+    const timer = window.setTimeout(() => {
+      try {
+        const durationMs = core.setPolychoron(buildRequest.diagram);
+        setStatus({ state: "success", durationMs });
+      } catch (error) {
+        reportError(error);
       }
-    } catch (err) {
-      setError(String(err));
-    }
-  }, [core]);
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [core, buildRequest, reportError]);
 
-  const handleDiagramChange = useCallback(
-    (newDiagram: CoxeterDynkinDiagram) => {
-      setDiagram(newDiagram);
-      if (core) {
-        core.diagram = newDiagram;
-        core.diagram.dropCache();
-        handleBuild();
-      }
-    },
-    [core, handleBuild],
-  );
-
-  const handleDownloadGLB = useCallback(() => {
-    if (core) {
-      core.downloadGLB();
-    }
-  }, [core]);
-
-  const handleReset = useCallback(() => {
-    if (core) {
-      core.ctrls.reset();
-      core.resetPolyTransform();
-    }
-  }, [core]);
-
-  const handleToggleVR = useCallback(async () => {
-    if (!core) {
-      console.warn("Core が初期化されていません");
-      return;
-    }
-
-    // WebXR対応の確認
-    const isWebXRSupported = await core.checkWebXRSupport();
-    if (!isWebXRSupported) {
+  const handleToggleVR = async () => {
+    if (!core) return;
+    if (!(await core.checkWebXRSupport())) {
       alert("お使いのブラウザまたはデバイスはWebXRをサポートしていません。");
       return;
     }
-
     try {
       await core.toggleVRMode();
     } catch (error) {
       console.error("VRモードの切り替えに失敗しました:", error);
       alert(
-        "VRモードの切り替えに失敗しました。WebXR対応のヘッドセットが接続されているかご確認ください。",
+        "VRモードの切り替えに失敗しました。ヘッドセットの接続をご確認ください。",
       );
     }
-  }, [core]);
-
-  // coreが初期化された後に初期の多胞体生成を実行
-  useEffect(() => {
-    if (core) {
-      core.diagram = diagram;
-      handleBuild();
-    }
-  }, [core, diagram, handleBuild]);
+  };
 
   return (
     <main className="relative w-screen h-[calc(100vh-var(--header-height))] overflow-hidden">
       <ControlPanel
-        diagram={diagram}
-        onDiagramChange={handleDiagramChange}
-        error={error}
-        buildTime={buildTime}
-        onBuild={handleBuild}
+        diagram={buildRequest.diagram}
+        onDiagramChange={(diagram) => setBuildRequest({ diagram })}
+        status={status}
       />
-      <Canvas core={core} setCore={setCore} diagram={diagram} />
+      <Canvas
+        onReady={setCore}
+        onError={reportError}
+        onRebuild={requestBuild}
+      />
       <ControlButtons
-        onDownloadGLB={handleDownloadGLB}
-        onReset={handleReset}
+        onDownloadGLB={() => core?.downloadGLB()}
+        onReset={() => core?.resetView()}
         onToggleVR={handleToggleVR}
       />
     </main>
