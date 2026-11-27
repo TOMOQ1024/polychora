@@ -1,17 +1,11 @@
 import type { CoxeterDynkinDiagram } from "./CoxeterDynkinDiagram";
 import type { CoxeterNode } from "./CoxeterNode";
 
-// 高速なセット比較関数（symmetricDifferenceが0かどうかだけを判定）
-function isSymmetricDifferenceEmpty<T>(setA: Set<T>, setB: Set<T>): boolean {
-  // サイズが異なれば必ず差分あり
-  if (setA.size !== setB.size) return false;
-
-  // サイズが同じ場合、片方向の包含関係をチェックするだけで十分
-  for (const elem of setA) {
-    if (!setB.has(elem)) return false;
-  }
-
-  return true;
+function haveSameVertices(a: Polytope, b: Polytope): boolean {
+  return (
+    a.identicalNodeSets.size === b.identicalNodeSets.size &&
+    a.identicalNodeSets.isSubsetOf(b.identicalNodeSets)
+  );
 }
 
 export class Polytope {
@@ -21,9 +15,8 @@ export class Polytope {
   children: Set<Polytope> = new Set();
   visibility: boolean = true;
 
-  private nodeCache: Map<string, Set<CoxeterNode>> = new Map();
-  // 重複計算を避けるためのキャッシュ
-  private processedSubpolytopes = new Map<string, boolean>();
+  private builtDiagram?: CoxeterDynkinDiagram;
+  private processedNodesByGenerator?: Map<string, Set<CoxeterNode>>;
 
   // CoxeterNodeから多面体構造を構築する
   constructor(
@@ -32,12 +25,24 @@ export class Polytope {
   ) {}
 
   build() {
-    // 生成元の組み合わせごとに処理
-    for (const rmGen of this.diagram.gens) {
-      const diagram = this.diagram.withoutGen(rmGen);
+    const initialDiagram = this.diagram;
+    if (this.builtDiagram === initialDiagram) {
+      // 別の親が同じ子を共有する場合も、最新の親集合で隣接を更新する。
+      this.updateSiblingRelations();
+      return;
+    }
 
+    // 生成元の組み合わせごとに処理
+    for (const rmGen of initialDiagram.gens) {
+      const diagram = this.diagram.withoutGen(rmGen);
       const isVolumeless = diagram.isVolumeless();
       const visitedNodes = new Set<CoxeterNode>();
+      this.processedNodesByGenerator ??= new Map();
+      let processedNodes = this.processedNodesByGenerator.get(rmGen);
+      if (!processedNodes) {
+        processedNodes = new Set();
+        this.processedNodesByGenerator.set(rmGen, processedNodes);
+      }
 
       // バッチ処理のためのキュー
       const processingQueue: { node: CoxeterNode; subpolytope: Polytope }[] =
@@ -46,36 +51,21 @@ export class Polytope {
       for (const node of this.nodes) {
         if (visitedNodes.has(node)) continue;
 
-        const cacheKey = this.getCacheKey(node, diagram);
-        let nodesToProcess: Set<CoxeterNode>;
+        const connectedNodes = this.collectConnectedNodes(
+          node,
+          diagram,
+          visitedNodes,
+        );
+        if (processedNodes.has(node)) continue;
+        processedNodes.add(node);
+        const subpolytope = new Polytope(diagram);
+        subpolytope.nodes = connectedNodes;
+        subpolytope.registerVertices();
 
-        if (this.nodeCache.has(cacheKey)) {
-          const cachedNodes = this.nodeCache.get(cacheKey)!;
-          for (const n of cachedNodes) {
-            visitedNodes.add(n);
-          }
-          nodesToProcess = cachedNodes;
-        } else {
-          nodesToProcess = this.collectConnectedNodes(
-            node,
-            diagram,
-            visitedNodes,
-          );
-
-          this.nodeCache.set(cacheKey, new Set(nodesToProcess));
-        }
-
-        const subpolytopeId = `${rmGen}-${node.coordinate}`;
-        if (this.processedSubpolytopes.has(subpolytopeId)) continue;
-
-        this.processedSubpolytopes.set(subpolytopeId, true);
-        const subpolytope = new Polytope(diagram, new Set());
-
-        // ノードの一括処理
-        this.batchProcessNodes(nodesToProcess, subpolytope);
-
-        const alternativeSubpolytope =
-          this.findAlternativeSubpolytope(subpolytope);
+        const alternativeSubpolytope = this.findAlternativeSubpolytope(
+          subpolytope,
+          node,
+        );
 
         if (alternativeSubpolytope) {
           subpolytope.visibility = false;
@@ -85,17 +75,17 @@ export class Polytope {
             alternativeSubpolytope.diagram = diagram;
           }
           processingQueue.push({
-            node: node,
+            node,
             subpolytope: alternativeSubpolytope,
           });
         } else {
-          processingQueue.push({ node: node, subpolytope: subpolytope });
+          processingQueue.push({ node, subpolytope });
         }
       }
 
       // バッチ処理の実行
-      for (const { subpolytope } of processingQueue) {
-        if (!isVolumeless && this.isUniqueChild(subpolytope)) {
+      for (const { node, subpolytope } of processingQueue) {
+        if (!isVolumeless && !this.hasEquivalentChild(subpolytope, node)) {
           subpolytope.visibility = true;
           this.children.add(subpolytope);
           subpolytope.parent.add(this);
@@ -104,6 +94,7 @@ export class Polytope {
       }
     }
 
+    if (this.diagram === initialDiagram) this.builtDiagram = initialDiagram;
     this.updateSiblingRelations();
   }
 
@@ -116,8 +107,9 @@ export class Polytope {
     const result = new Set<CoxeterNode>([startNode]);
     visitedNodes.add(startNode);
 
-    while (stack.length > 0) {
-      const currentNode = stack.pop()!;
+    while (true) {
+      const currentNode = stack.pop();
+      if (!currentNode) break;
 
       for (const gen of diagram.gens) {
         const nextNode = currentNode.siblings[gen];
@@ -132,46 +124,26 @@ export class Polytope {
     return result;
   }
 
-  private batchProcessNodes(nodes: Set<CoxeterNode>, subpolytope: Polytope) {
-    const processedSets = new Set<Set<CoxeterNode>>();
-
-    for (const node of nodes) {
-      subpolytope.nodes.add(node);
-
+  private registerVertices() {
+    for (const node of this.nodes) {
       const identicalNodes = node.identicalNodes;
-
-      if (!processedSets.has(identicalNodes)) {
-        processedSets.add(identicalNodes);
-        subpolytope.identicalNodeSets.add(identicalNodes);
-
-        for (const n of identicalNodes) {
-          n.polytopes.push(subpolytope);
-        }
+      if (this.identicalNodeSets.has(identicalNodes)) continue;
+      this.identicalNodeSets.add(identicalNodes);
+      for (const n of identicalNodes) {
+        n.polytopes.push(this);
       }
     }
   }
 
   private findAlternativeSubpolytope(
     subpolytope: Polytope,
+    node: CoxeterNode,
   ): Polytope | undefined {
-    const targetSize = subpolytope.identicalNodeSets.size;
-
-    const candidates = subpolytope.nodes
-      .values()
-      .next()
-      .value!.polytopes.filter(
-        (p) =>
-          p !== subpolytope &&
-          p.visibility &&
-          p.identicalNodeSets.size === targetSize,
-      );
-
-    for (const candidate of candidates) {
+    for (const candidate of node.polytopes) {
       if (
-        isSymmetricDifferenceEmpty(
-          candidate.identicalNodeSets,
-          subpolytope.identicalNodeSets,
-        )
+        candidate !== subpolytope &&
+        candidate.visibility &&
+        haveSameVertices(candidate, subpolytope)
       ) {
         return candidate;
       }
@@ -180,45 +152,28 @@ export class Polytope {
     return undefined;
   }
 
-  private isUniqueChild(subpolytope: Polytope): boolean {
-    // 最適化: カスタム実装の isSymmetricDifferenceEmpty を使用
-    const childrenArray = Array.from(this.children);
-    for (let i = 0; i < childrenArray.length; i++) {
-      const c = childrenArray[i];
-      if (c.identicalNodeSets.size !== subpolytope.identicalNodeSets.size)
-        continue;
+  private hasEquivalentChild(
+    subpolytope: Polytope,
+    node: CoxeterNode,
+  ): boolean {
+    // 同じ頂点集合を持つ子は、この頂点に登録された多胞体の中にある。
+    for (const candidate of node.polytopes) {
       if (
-        isSymmetricDifferenceEmpty(
-          c.identicalNodeSets,
-          subpolytope.identicalNodeSets,
-        )
-      ) {
-        return false;
-      }
+        this.children.has(candidate) &&
+        haveSameVertices(candidate, subpolytope)
+      )
+        return true;
     }
-    return true;
+    return false;
   }
 
   private updateSiblingRelations() {
-    // 配列変換して反復処理を高速化
-    const childrenArray = Array.from(this.children);
-    for (let i = 0; i < childrenArray.length; i++) {
-      const child = childrenArray[i];
-      // parentも配列変換
-      const parentArray = Array.from(child.parent);
-      for (let j = 0; j < parentArray.length; j++) {
-        const sibling = parentArray[j];
+    for (const child of this.children) {
+      for (const sibling of child.parent) {
         if (sibling === this) continue;
         this.siblings.set(sibling, child);
         sibling.siblings.set(this, child);
       }
     }
-  }
-
-  private getCacheKey(
-    node: CoxeterNode,
-    diagram: CoxeterDynkinDiagram,
-  ): string {
-    return `${node.coordinate}-${diagram.gensStr}`;
   }
 }
