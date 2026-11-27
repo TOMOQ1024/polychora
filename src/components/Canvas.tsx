@@ -1,72 +1,120 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Core from "@/core/Core";
-import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 
-export interface CanvasProps {
-  core: Core | undefined;
-  setCore: (core: Core) => void;
-  diagram: CoxeterDynkinDiagram;
+interface CanvasProps {
+  onReady: (core: Core) => void;
+  onError: (error: unknown) => void;
+  onRebuild: () => void;
 }
 
-export default function Canvas({ core, setCore, diagram }: CanvasProps) {
+export default function Canvas({ onReady, onError, onRebuild }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isFull, setIsFull] = useState(false);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
-
     const canvas = canvasRef.current;
-    const newCore = new Core(canvas);
-    setCore(newCore);
+    const wrapper = canvas?.parentElement;
+    if (!canvas || !wrapper) return;
 
-    const handleResize = () => {
-      newCore.resizeCanvas();
-    };
+    let core: Core;
+    try {
+      core = new Core(canvas);
+    } catch (error) {
+      onError(error);
+      return;
+    }
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // フルスクリーン切り替え
-      const tagName = (e.target as HTMLElement).tagName;
-      if (e.key === "f" && !e.shiftKey && !e.metaKey && tagName !== "INPUT") {
-        const wr = newCore.cvs.parentElement!;
-        if (!document.fullscreenElement) {
-          setIsFull(true);
-          wr.requestFullscreen();
-          handleResize();
-        } else {
-          setIsFull(false);
-          document.exitFullscreen();
-          handleResize();
-        }
+    const observer = new ResizeObserver(() => core.resizeCanvas());
+    observer.observe(wrapper);
+    core.resizeCanvas();
+    onReady(core);
+
+    let drag:
+      | { id: number; x: number; y: number; orbitEnabled: boolean }
+      | undefined;
+
+    function startRotation(event: PointerEvent) {
+      if (
+        drag ||
+        event.button !== 0 ||
+        !event.isPrimary ||
+        !core.shouldRotateIn4D(event.shiftKey)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        orbitEnabled: core.ctrls.enabled,
+      };
+      core.ctrls.enabled = false;
+      canvas?.setPointerCapture(event.pointerId);
+    }
+
+    function moveRotation(event: PointerEvent) {
+      if (!drag || drag.id !== event.pointerId) return;
+      core.rotateIn4D(event.clientX - drag.x, event.clientY - drag.y);
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+    }
+
+    function stopRotation(event: PointerEvent) {
+      if (!drag || drag.id !== event.pointerId) return;
+      core.ctrls.enabled = drag.orbitEnabled;
+      drag = undefined;
+      if (canvas?.hasPointerCapture(event.pointerId))
+        canvas.releasePointerCapture(event.pointerId);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target;
+      if (
+        event.shiftKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.repeat ||
+        (target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.matches("input, textarea, select")))
+      )
+        return;
+
+      if (event.key === "f") {
+        const fullscreen = document.fullscreenElement
+          ? document.exitFullscreen()
+          : wrapper?.requestFullscreen();
+        fullscreen?.catch(onError);
+      } else if (event.key === "e") {
+        core.downloadGLB();
+      } else if (event.key === "p") {
+        onRebuild();
       }
-
-      if (e.key === "e" && !e.shiftKey && !e.metaKey && tagName !== "INPUT") {
-        newCore.downloadGLB();
-      }
-      if (e.key === "p" && !e.shiftKey && !e.metaKey && tagName !== "INPUT") {
-        (async () => {
-          await newCore.setPolychoron();
-        })();
-      }
-    };
-
-    newCore.init(true);
+    }
 
     document.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleResize);
-
+    canvas.addEventListener("pointerdown", startRotation, true);
+    canvas.addEventListener("pointermove", moveRotation);
+    const stopEvents = [
+      "pointerup",
+      "pointercancel",
+      "lostpointercapture",
+    ] as const;
+    for (const event of stopEvents)
+      canvas.addEventListener(event, stopRotation);
     return () => {
-      newCore.endLoop();
       document.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleResize);
+      canvas.removeEventListener("pointerdown", startRotation, true);
+      canvas.removeEventListener("pointermove", moveRotation);
+      for (const event of stopEvents)
+        canvas.removeEventListener(event, stopRotation);
+      if (drag && canvas.hasPointerCapture(drag.id))
+        canvas.releasePointerCapture(drag.id);
+      observer.disconnect();
+      core.dispose();
     };
-  }, [setCore]);
-
-  // diagramが変更された時にcoreのdiagramを更新
-  useEffect(() => {
-    if (core) {
-      core.diagram = diagram;
-    }
-  }, [core, diagram]);
+  }, [onReady, onError, onRebuild]);
 
   return (
     <div className="fixed top-[var(--header-height)] left-0 w-screen h-[calc(100vh-var(--header-height))] z-0">
@@ -74,7 +122,7 @@ export default function Canvas({ core, setCore, diagram }: CanvasProps) {
         ref={canvasRef}
         width={800}
         height={600}
-        className="max-w-full max-h-full block"
+        className="w-full h-full block"
       />
     </div>
   );

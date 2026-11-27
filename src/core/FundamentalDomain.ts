@@ -1,106 +1,63 @@
-import { Matrix3, Vector3 } from "three";
-import {
-  Hyperplane3,
-  MobiusGyrovectorSphericalSpace3,
-} from "@/maths/MobiusGyrovectorSphericalSpace3";
+import { Vector4 } from "three";
+import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 
 /**
- * 基本領域を取得する
+ * 鏡の Gram 行列を Cholesky 分解し、S³ 上の基本領域を定める。
  */
-export function GetFundamentalDomain(labels: {
-  [genPair: string]: [number, number];
-}) {
-  // point A
-  const pointA = new Vector3(0, 0, 0);
-
-  // hyperplane B,C,D
-  const angleCD = Math.PI - (Math.PI / labels.cd[0]) * labels.cd[1];
-  const angleDB = Math.PI - (Math.PI / labels.bd[0]) * labels.bd[1];
-  const angleBC = Math.PI - (Math.PI / labels.bc[0]) * labels.bc[1];
-  const planeB = new Vector3(1, 0, 0);
-  const planeC = new Vector3(Math.cos(angleBC), Math.sin(angleBC), 0);
-  const planeD = new Vector3(
-    Math.cos(angleDB),
-    (Math.cos(angleCD) - Math.cos(angleDB) * Math.cos(angleBC)) /
-      Math.sin(angleBC),
-    -Math.sqrt(
-      1 -
-        Math.cos(angleDB) ** 2 -
-        ((Math.cos(angleCD) - Math.cos(angleDB) * Math.cos(angleBC)) /
-          Math.sin(angleBC)) **
-          2,
-    ),
-  );
-
-  // hyperplane A
-  const angleAB = Math.PI - (Math.PI / labels.ab[0]) * labels.ab[1];
-  const angleAC = Math.PI - (Math.PI / labels.ac[0]) * labels.ac[1];
-  const angleAD = Math.PI - (Math.PI / labels.ad[0]) * labels.ad[1];
-  const sphereCenterA = new Vector3(
-    Math.cos(angleAB),
-    Math.cos(angleAC),
-    Math.cos(angleAD),
-  ).applyMatrix3(
-    new Matrix3(
-      ...planeB.toArray(),
-      ...planeC.toArray(),
-      ...planeD.toArray(),
-    ).invert(),
-  );
-  const sphereRadiusA = 1 / Math.sqrt(1 - sphereCenterA.lengthSq());
-  sphereCenterA.multiplyScalar(sphereRadiusA);
-
-  // point B
-  const pointB = planeC.clone().cross(planeD).normalize();
-  pointB.multiplyScalar(
-    pointB.dot(sphereCenterA) +
-      Math.sqrt(
-        pointB.dot(sphereCenterA) ** 2 -
-          sphereCenterA.lengthSq() +
-          sphereRadiusA * sphereRadiusA,
-      ),
-  );
-
-  // point C
-  const pointC = planeD.clone().cross(planeB).normalize();
-  pointC.multiplyScalar(
-    pointC.dot(sphereCenterA) +
-      Math.sqrt(
-        pointC.dot(sphereCenterA) ** 2 -
-          sphereCenterA.lengthSq() +
-          sphereRadiusA * sphereRadiusA,
-      ),
-  );
-
-  // point D
-  const pointD = planeB.clone().cross(planeC).normalize();
-  pointD.multiplyScalar(
-    pointD.dot(sphereCenterA) +
-      Math.sqrt(
-        pointD.dot(sphereCenterA) ** 2 -
-          sphereCenterA.lengthSq() +
-          sphereRadiusA * sphereRadiusA,
-      ),
-  );
-
-  if (Hyperplane3.fromPoints(pointD, pointA, pointB).distance(pointC) < 0) {
-    console.log("negate");
-    pointC.negate();
+export function GetFundamentalDomain(diagram: CoxeterDynkinDiagram) {
+  if (diagram.gens.length < 1 || diagram.gens.length > 4) {
+    throw new Error("A spherical frame requires one to four mirrors");
   }
 
-  return {
-    pointA,
-    pointB:
-      pointB.lengthSq() > 1
-        ? MobiusGyrovectorSphericalSpace3.antipode(pointB)
-        : pointB,
-    pointC:
-      pointC.lengthSq() > 1
-        ? MobiusGyrovectorSphericalSpace3.antipode(pointC)
-        : pointC,
-    pointD:
-      pointD.lengthSq() > 1
-        ? MobiusGyrovectorSphericalSpace3.antipode(pointD)
-        : pointD,
-  };
+  // 鏡 B, C, D を先に置き、これらの交点 A を従来と同じ射影原点にする。
+  const [first, ...rest] = diagram.gens;
+  const generators = [...rest, first];
+  const lower: number[][] = [];
+  const seedCoordinates: number[] = [];
+  const normals: Record<string, Vector4> = {};
+
+  for (const [i, generator] of generators.entries()) {
+    const row = [0, 0, 0, 0];
+    lower.push(row);
+
+    for (let j = 0; j < i; j++) {
+      const other = generators[j];
+      const label = diagram.labels[generator + other];
+      const angle = label ? (Math.PI * label[1]) / label[0] : NaN;
+      if (!(angle > 0 && angle < Math.PI)) {
+        throw new Error(
+          `Invalid angle between mirrors ${generator} and ${other}`,
+        );
+      }
+
+      let gramEntry = -Math.cos(angle);
+      for (let k = 0; k < j; k++) {
+        gramEntry -= row[k] * lower[j][k];
+      }
+      row[j] = gramEntry / lower[j][j];
+    }
+
+    let squaredDiagonal = 1;
+    let seedDot = diagram.nodeMarks[generator] === "x" ? 1 : 0;
+    for (let j = 0; j < i; j++) {
+      squaredDiagonal -= row[j] * row[j];
+      seedDot -= row[j] * seedCoordinates[j];
+    }
+    if (squaredDiagonal <= 1e-12) {
+      throw new Error("The mirror Gram matrix must be positive definite");
+    }
+    row[i] = Math.sqrt(squaredDiagonal);
+    seedCoordinates.push(seedDot / row[i]);
+    normals[generator] = orientCoordinates(row);
+  }
+
+  const seed = orientCoordinates(seedCoordinates);
+  if (seed.lengthSq() === 0) {
+    throw new Error("At least one mirror must be marked x");
+  }
+  return { normals, seed: seed.normalize() };
+}
+
+function orientCoordinates([x = 0, y = 0, z = 0, w = 0]: number[]) {
+  return new Vector4(-x, -y, -z, -w);
 }

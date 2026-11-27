@@ -1,80 +1,95 @@
-import { BufferGeometry } from "three";
+import { type Vector3, Vector4 } from "three";
 import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
+import { createCellFrame } from "./CellFrame";
+import { GetFundamentalDomain } from "./FundamentalDomain";
+import {
+  createLowerDimensionalFrame,
+  createPointMarker,
+} from "./LowerDimensionalFrame";
+import {
+  geometryFromMeshData,
+  orientClosedMeshOutward,
+  type PolychoronMeshData,
+  type PolychoronMeshMode,
+} from "./PolychoronMeshData";
 import { GetPositions } from "./Positions";
 import { GetRepresentativeNodes } from "./RepresentativeNodes";
+import {
+  createStereographicProjector,
+  selectStereographicProjection,
+} from "./StereographicProjection";
 
-/**
- * 多面体のモデルを生成する．
- * @param diagram コクセター・ディンキン図形
- * @param dual 双対
- */
+type BuildStage = "domain" | "graph" | "positions" | "topology" | "mesh";
+type StageObserver = (stage: BuildStage, durationMs: number) => void;
+
+/** 基本領域を検証してから、群・座標・接続関係・描画メッシュを構築する。 */
+export function CreatePolychoronMeshData(
+  diagram: CoxeterDynkinDiagram,
+  onStage?: StageObserver,
+  mode: PolychoronMeshMode = "face-frame",
+): PolychoronMeshData {
+  function measure<T>(stage: BuildStage, work: () => T): T {
+    if (!onStage) return work();
+    const start = performance.now();
+    const value = work();
+    onStage(stage, performance.now() - start);
+    return value;
+  }
+
+  const { reduced, domain } = measure("domain", () => {
+    const reduced = diagram.mergeCoincidentMirrors();
+    const domain =
+      reduced.getDimension() === 0 ? null : GetFundamentalDomain(reduced);
+    return { reduced, domain };
+  });
+  // 0次元の頂点は R⁴ の原点にあるため、単位球面への正規化は不要。
+  if (!domain) return measure("mesh", createPointMarker);
+  const active = reduced.getActiveGenerators();
+  const inactive = reduced.gens.filter((gen) => !active.includes(gen));
+  let activeDiagram = reduced;
+  for (const gen of inactive) activeDiagram = activeDiagram.withoutGen(gen);
+  const graph = measure("graph", () => new CoxeterNode(activeDiagram).build());
+  const positions = measure("positions", () =>
+    GetPositions(GetRepresentativeNodes(graph.nodes()), domain),
+  );
+  const polytope = measure("topology", () => graph.buildPolytope());
+
+  return measure("mesh", () => {
+    if (active.length < 4) {
+      // 余った軸、または非活性な成分の法線は、軌道に直交する。
+      const pole =
+        reduced.gens.length < 4
+          ? new Vector4(0, 0, 0, 1)
+          : domain.normals[inactive[0]].clone().normalize();
+      if (pole.w < 0) pole.negate();
+      return createLowerDimensionalFrame(
+        polytope,
+        positions,
+        createStereographicProjector(pole),
+      );
+    }
+    const { project, poleMoved } = selectStereographicProjection(
+      positions,
+      polytope,
+    );
+    if (mode === "cell-frame")
+      return createCellFrame(polytope, positions, project);
+    const projected: Record<string, Vector3> = {};
+    for (const [key, point] of Object.entries(positions)) {
+      projected[key] = project(point);
+    }
+    const mesh = CreateAttributes(projected, polytope);
+    if (poleMoved) orientClosedMeshOutward(mesh.indices, mesh.positions);
+    return mesh;
+  });
+}
+
 export function CreatePolychoronGeometry(
   diagram: CoxeterDynkinDiagram,
-  _dual: boolean,
+  onStage?: StageObserver,
+  mode?: PolychoronMeshMode,
 ) {
-  diagram.dropCache();
-  // 群構造の構築
-  const graph = new CoxeterNode(diagram);
-  console.time("⌛️ Graph build time");
-  graph.build();
-  console.timeEnd("⌛️ Graph build time");
-  const nodes = graph.nodes(); // グラフの頂点配列
-
-  console.time("⌛️ Representative nodes time");
-  const representativeNodes = GetRepresentativeNodes(nodes);
-  console.timeEnd("⌛️ Representative nodes time");
-
-  console.time("⌛️ Positions time");
-  const positions = GetPositions(representativeNodes, diagram); // ジャイロベクトル平面上の頂点座標
-  console.timeEnd("⌛️ Positions time");
-
-  // #region snubによる面の追加
-  // // snubによる面の追加
-  // const indicesToDelete: number[] = [];
-  // if (Object.values(nodeMarks).indexOf("s") >= 0) {
-  //   for (let i = 0; i < identicalIndices.length; i++) {
-  //     const ii = identicalIndices[i];
-  //     const n = nodes[ii[0]];
-  //     const co = n.coordinate;
-  //     const sa = nodeMarks[0] === "s" ? (co.match(/a/g) ?? []).length : 0;
-  //     const sb = nodeMarks[1] === "s" ? (co.match(/b/g) ?? []).length : 0;
-  //     const sc = nodeMarks[2] === "s" ? (co.match(/c/g) ?? []).length : 0;
-  //     if ((sa + sc + sb) % 2) continue;
-  //     indicesToDelete.push(i);
-  //     polygons.push([
-  //       coordinates.indexOf(n.siblings.a!.coordinate),
-  //       coordinates.indexOf(n.siblings.b!.coordinate),
-  //       coordinates.indexOf(n.siblings.c!.coordinate),
-  //     ]);
-  //   }
-  // }
-  // #endregion
-
-  // 多角形リストの作成
-  console.time("⌛️ Polytope build time");
-  const polytope = graph.buildPolytope();
-  console.timeEnd("⌛️ Polytope build time");
-
-  // console.log(`Dim 0 Elements: ${representativeNodes.size}`);
-  // console.log(`Faces: ${polygons.size}`);
-  // console.log(
-  //   CountMap([...polygons.values()].map((p) => p.representativeNodes.size))
-  // );
-
-  console.time("⌛️ Geometry build time");
-  const { indices, ...attributes } = CreateAttributes(
-    positions,
-    polytope,
-    "solidframe-f",
-  );
-  const geometry = new BufferGeometry();
-  geometry.setIndex(indices);
-  for (const [key, value] of Object.entries(attributes)) {
-    geometry.setAttribute(key, value);
-  }
-  console.timeEnd("⌛️ Geometry build time");
-
-  return geometry;
+  return geometryFromMeshData(CreatePolychoronMeshData(diagram, onStage, mode));
 }

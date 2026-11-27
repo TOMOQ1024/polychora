@@ -1,200 +1,163 @@
+export type CoxeterLabel = readonly [numerator: number, denominator: number];
+export type NodeMark = "o" | "x";
+
+export function parseCoxeterLabel(value: string): CoxeterLabel | undefined {
+  if (!/^\d+(\/\d+)?$/.test(value)) return undefined;
+  const [numerator, denominator = 1] = value.split("/").map(Number);
+  if (
+    !Number.isSafeInteger(numerator) ||
+    !Number.isSafeInteger(denominator) ||
+    numerator < 1 ||
+    denominator < 1
+  )
+    return undefined;
+  return [numerator, denominator];
+}
+
 export class CoxeterDynkinDiagram {
-  gens: string[] = [];
-  gensStr: string = "";
-  groupType: "finite" | "affine" | "indefinite";
+  readonly labels: Readonly<Record<string, CoxeterLabel>>;
+  readonly nodeMarks: Readonly<Record<string, NodeMark>>;
+  readonly gens: readonly string[];
+  readonly gensStr: string;
 
-  private _isVolumeless: boolean | undefined;
-  private _dimension: number | undefined;
-
-  children: Map<string, CoxeterDynkinDiagram> = new Map();
+  private activeGenerators?: readonly string[];
+  private readonly subdiagrams = new Map<string, CoxeterDynkinDiagram>();
 
   constructor(
-    public labels: { [genPair: string]: [number, number] } = {},
-    public nodeMarks: { [gen: string]: string } = {},
+    labels: Readonly<Record<string, CoxeterLabel>>,
+    nodeMarks: Readonly<Record<string, NodeMark>>,
   ) {
     this.gens = Object.keys(nodeMarks);
     this.gensStr = this.gens.join("");
-    this.groupType = this.calculateGroupType();
-  }
+    this.nodeMarks = { ...nodeMarks };
 
-  static fromStringMatrix(matrix: string[][], toggles: string[]) {
-    const diagram = new CoxeterDynkinDiagram();
-    diagram.gens = Array.from({ length: matrix.length }, (_, i) =>
-      String.fromCharCode(97 + i),
-    );
-    diagram.gensStr = diagram.gens.join("");
-
-    for (let i = 0; i < matrix.length; i++) {
-      for (let j = 0; j < matrix[i].length; j++) {
-        const [numerator, denominator] = /\//.test(matrix[i][j])
-          ? matrix[i][j].split("/").map((x) => parseInt(x))
-          : [parseInt(matrix[i][j]), 1];
-        diagram.labels[
-          `${String.fromCharCode(97 + i)}${String.fromCharCode(97 + j)}`
-        ] = [numerator, denominator];
+    const symmetricLabels: Record<string, CoxeterLabel> = {};
+    for (const [i, a] of this.gens.entries()) {
+      for (const b of this.gens.slice(i + 1)) {
+        const label = labels[a + b] ?? labels[b + a];
+        if (!label) throw new Error(`Missing Coxeter label for ${a + b}`);
+        symmetricLabels[a + b] = [label[0], label[1]];
+        symmetricLabels[b + a] = symmetricLabels[a + b];
       }
     }
-    for (let i = 0; i < toggles.length; i++) {
-      diagram.nodeMarks[String.fromCharCode(97 + i)] = toggles[i];
+    this.labels = symmetricLabels;
+  }
+
+  static fromStringMatrix(matrix: string[][], marks: NodeMark[]) {
+    const gens = marks.map((_, i) => String.fromCharCode(97 + i));
+    const labels: Record<string, CoxeterLabel> = {};
+    for (const [i, a] of gens.entries()) {
+      for (let j = i + 1; j < gens.length; j++) {
+        const label = parseCoxeterLabel(matrix[i]?.[j] ?? "");
+        if (!label) throw new Error(`Invalid Coxeter label for ${a + gens[j]}`);
+        labels[a + gens[j]] = label;
+      }
     }
-
-    diagram.groupType = diagram.calculateGroupType();
-
-    return diagram;
+    return new CoxeterDynkinDiagram(
+      labels,
+      Object.fromEntries(gens.map((gen, i) => [gen, marks[i]])),
+    );
   }
 
-  calculateGroupType(): "finite" | "affine" | "indefinite" {
-    // TODO: Schläflian の計算
-    // for (const g0 of this.gens) {
-    //   for (const g1 of this.gens) {
-    //     if (g0 === g1) continue;
-    //     const label = this.labels[g0 + g1];
-    //     if (label[0] / label[1] === 2) return "affine";
-    //   }
-    // }
-    return "finite";
+  withLabel(pair: string, label: CoxeterLabel) {
+    const [a, b] = pair;
+    return new CoxeterDynkinDiagram(
+      { ...this.labels, [a + b]: label, [b + a]: label },
+      this.nodeMarks,
+    );
   }
 
-  dropCache() {
-    this._isVolumeless = undefined;
-    this._dimension = undefined;
-    this.children.clear();
+  toggleNode(gen: string) {
+    return new CoxeterDynkinDiagram(this.labels, {
+      ...this.nodeMarks,
+      [gen]: this.nodeMarks[gen] === "x" ? "o" : "x",
+    });
   }
 
   withoutGen(gen: string) {
-    if (this.children.has(gen)) return this.children.get(gen)!;
-    const newNodeMarks = { ...this.nodeMarks };
-    const newLabels = { ...this.labels };
+    const existing = this.subdiagrams.get(gen);
+    if (existing) return existing;
 
-    delete newNodeMarks[gen];
+    const nodeMarks = { ...this.nodeMarks };
+    delete nodeMarks[gen];
+    const diagram = new CoxeterDynkinDiagram(this.labels, nodeMarks);
+    this.subdiagrams.set(gen, diagram);
+    return diagram;
+  }
 
-    for (const genPair in newLabels) {
-      if (genPair.includes(gen)) {
-        delete newLabels[genPair];
+  mergeCoincidentMirrors() {
+    const representatives = [...this.gens];
+    for (const [i, a] of this.gens.entries()) {
+      for (let j = i + 1; j < this.gens.length; j++) {
+        const [num, den] = this.labels[a + this.gens[j]];
+        if (num !== den) continue;
+        const from = representatives[j];
+        const to = representatives[i];
+        for (const [k, representative] of representatives.entries()) {
+          if (representative === from) representatives[k] = to;
+        }
       }
     }
+    if (new Set(representatives).size === this.gens.length) return this;
 
-    const newDiagram = new CoxeterDynkinDiagram(newLabels, newNodeMarks);
-    this.children.set(gen, newDiagram);
-    return newDiagram;
+    const labels: Record<string, CoxeterLabel> = {};
+    const marks: Record<string, NodeMark> = {};
+    for (const [i, a] of this.gens.entries()) {
+      const representative = representatives[i];
+      if (marks[representative] !== "x")
+        marks[representative] = this.nodeMarks[a];
+      for (let j = i + 1; j < this.gens.length; j++) {
+        const b = this.gens[j];
+        const other = representatives[j];
+        const label = this.labels[a + b];
+        const ratio = label[0] / label[1];
+        const pair = representative + other;
+        const previous = labels[pair];
+        if (
+          (representative === other && ratio !== 1) ||
+          (previous && previous[0] / previous[1] !== ratio)
+        )
+          throw new Error(`重なる鏡の角度条件が一致しません（${a} と ${b}）。`);
+        labels[pair] = label;
+        labels[other + representative] = label;
+      }
+    }
+    return new CoxeterDynkinDiagram(labels, marks);
   }
 
   isVolumeless() {
-    if (this._isVolumeless !== undefined) return this._isVolumeless;
-
-    if (Object.values(this.labels).some((label) => label[0] / label[1] === 1)) {
-      this._isVolumeless = true;
-      return true;
-    }
-
-    // ノードの集合を取得
-    const nodes = Object.keys(this.nodeMarks);
-    if (nodes.length === 0) return false;
-
-    // 連結成分を格納する配列
-    const components: string[][] = [];
-    // 訪問済みノードを記録するSet
-    const visited = new Set<string>();
-
-    // 深さ優先探索で連結成分を見つける関数
-    const dfs = (node: string, component: string[]) => {
-      visited.add(node);
-      component.push(node);
-
-      for (const neighbor of nodes) {
-        if (visited.has(neighbor)) continue;
-
-        // 2つのノード間のラベルを取得
-        const label = this.labels[node + neighbor];
-        // ラベルが存在し、2でない場合のみ連結と見做す
-        if (label[0] / label[1] !== 2) {
-          dfs(neighbor, component);
-        }
-      }
-    };
-
-    // すべてのノードについて連結成分を見つける
-    for (const node of nodes) {
-      if (!visited.has(node)) {
-        const component: string[] = [];
-        dfs(node, component);
-        components.push(component);
-      }
-    }
-
-    // 各連結成分に"x"マークのノードが存在するかチェック
-    for (const component of components) {
-      let hasX = false;
-      for (const node of component) {
-        if (this.nodeMarks[node] === "x") {
-          hasX = true;
-          break;
-        }
-      }
-      // 1つでも"x"マークのないコンポーネントがあればtrueを返す
-      if (!hasX) {
-        this._isVolumeless = true;
-        return true;
-      }
-    }
-
-    // すべての連結成分に"x"マークのノードが存在する場合はfalseを返す
-    this._isVolumeless = false;
-    return false;
+    return (
+      this.getDimension() !== this.gens.length ||
+      Object.values(this.labels).some(([num, den]) => num === den)
+    );
   }
 
   getDimension() {
-    if (this._dimension !== undefined) return this._dimension;
+    return this.getActiveGenerators().length;
+  }
 
-    // ノードの集合を取得
-    const nodes = Object.keys(this.nodeMarks);
-    if (nodes.length === 0) return 0;
+  getActiveGenerators(): readonly string[] {
+    if (this.activeGenerators) return this.activeGenerators;
 
-    // 連結成分を格納する配列
-    const components: string[][] = [];
-    // 訪問済みノードを記録するSet
-    const visited = new Set<string>();
-
-    // 深さ優先探索で連結成分を見つける関数
-    const dfs = (node: string, component: string[]) => {
-      visited.add(node);
-      component.push(node);
-
-      for (const neighbor of nodes) {
-        if (visited.has(neighbor)) continue;
-
-        // 2つのノード間のラベルを取得
-        const label = this.labels[node + neighbor];
-        // ラベルが存在し、2でない場合のみ連結と見做す
-        if (label[0] / label[1] !== 2) {
-          dfs(neighbor, component);
+    const unvisited = new Set(this.gens);
+    const active = new Set<string>();
+    for (const gen of this.gens) {
+      if (!unvisited.delete(gen)) continue;
+      const component = [gen];
+      let hasRingedNode = false;
+      for (let i = 0; i < component.length; i++) {
+        const node = component[i];
+        hasRingedNode ||= this.nodeMarks[node] === "x";
+        for (const neighbor of unvisited) {
+          const [num, den] = this.labels[node + neighbor];
+          if (num === 2 * den) continue;
+          unvisited.delete(neighbor);
+          component.push(neighbor);
         }
       }
-    };
-
-    // すべてのノードについて連結成分を見つける
-    for (const node of nodes) {
-      if (!visited.has(node)) {
-        const component: string[] = [];
-        dfs(node, component);
-        components.push(component);
-      }
+      if (hasRingedNode) for (const node of component) active.add(node);
     }
-
-    // "x"マークのノードが存在しない連結成分の個数をカウントする
-    let count = 0;
-    for (const component of components) {
-      let hasX = false;
-      for (const node of component) {
-        if (this.nodeMarks[node] === "x") {
-          hasX = true;
-          break;
-        }
-      }
-      if (!hasX) count++;
-    }
-
-    this._dimension = this.gens.length - count;
-    return this._dimension;
+    this.activeGenerators = this.gens.filter((gen) => active.has(gen));
+    return this.activeGenerators;
   }
 }
