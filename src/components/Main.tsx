@@ -128,6 +128,9 @@ export default function Main() {
 
   return (
     <main className="relative w-screen h-[calc(100vh-var(--header-height))] overflow-hidden">
+      <h1 className="sr-only">
+        Polychora — 4次元一様多胞体を観察するWebアプリケーション
+      </h1>
       <ControlPanel
         diagram={buildRequest.diagram}
         onDiagramEdit={requestBuild}
