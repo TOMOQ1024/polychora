@@ -21,6 +21,7 @@ import {
   OrbitControls,
   XRControllerModelFactory,
 } from "three/examples/jsm/Addons";
+import { makeSphericalRotation } from "@/maths/Rotation4D";
 import { fragmentShader } from "@/shaders/FragmentShader";
 import { vertexShader } from "@/shaders/VertexShader";
 import {
@@ -58,9 +59,16 @@ export default class Core {
   } | null = null;
   readonly ctrls: OrbitControls;
   mesh: Mesh | null = null;
+  dragRotatesIn4D = false;
+  private canRotateIn4D = false;
+  private readonly rotation4D = new Matrix4();
   material = new RawShaderMaterial({
     side: FrontSide,
-    uniforms: { opacity: { value: 1 } },
+    uniforms: {
+      opacity: { value: 1 },
+      rotation4D: { value: this.rotation4D },
+      rotatedIn4D: { value: false },
+    },
     vertexShader,
     fragmentShader,
   });
@@ -148,6 +156,33 @@ export default class Core {
   resetView() {
     this.ctrls.reset();
     this.resetPolyTransform();
+    this.resetSphericalRotation();
+  }
+
+  private resetSphericalRotation() {
+    this.rotation4D.identity();
+    this.material.uniforms.rotatedIn4D.value = false;
+  }
+
+  shouldRotateIn4D(shiftKey: boolean) {
+    return (
+      this.canRotateIn4D && !this.isVRMode && (shiftKey || this.dragRotatesIn4D)
+    );
+  }
+
+  rotateIn4D(dx: number, dy: number) {
+    if (!this.mesh || !this.canRotateIn4D) return;
+    const distance = Math.hypot(dx, dy);
+    const span = Math.min(this.cvs.clientWidth, this.cvs.clientHeight);
+    if (distance === 0 || span <= 0) return;
+    const meshOrientation = this.mesh.getWorldQuaternion(new Quaternion());
+    const direction = new Vector3(dx / distance, -dy / distance, 0)
+      .applyQuaternion(this.camera.quaternion)
+      .applyQuaternion(meshOrientation.invert());
+    this.rotation4D.premultiply(
+      makeSphericalRotation(direction, (Math.PI * distance) / span),
+    );
+    this.material.uniforms.rotatedIn4D.value = true;
   }
 
   // 多胞体の位置・回転・スケールを初期化
@@ -195,8 +230,10 @@ export default class Core {
     );
   }
 
-  setPolychoron(data: PolychoronMeshData) {
+  setPolychoron(data: PolychoronMeshData, dimension: number) {
     const geometry = geometryFromMeshData(data);
+    this.canRotateIn4D = dimension === 4;
+    if (!this.canRotateIn4D) this.resetSphericalRotation();
     if (this.mesh) {
       this.mesh.geometry.dispose();
       this.mesh.geometry = geometry;

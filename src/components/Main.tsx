@@ -42,6 +42,8 @@ export default function Main() {
     paused: false,
   }));
   const [status, setStatus] = useState<BuildStatus>({ state: "pending" });
+  const [dimension, setDimension] = useState(0);
+  const [rotationMode, setRotationMode] = useState(false);
 
   const reportError = useCallback((error: unknown) => {
     setStatus({
@@ -95,7 +97,11 @@ export default function Main() {
           return;
         }
         try {
-          core.setPolychoron(result.mesh);
+          const rank = buildRequest.diagram
+            .mergeCoincidentMirrors()
+            .getDimension();
+          core.setPolychoron(result.mesh, rank);
+          setDimension(rank);
           setStatus({ state: "success", durationMs: result.durationMs });
         } catch (error) {
           reportError(error);
@@ -133,6 +139,13 @@ export default function Main() {
         onRebuild={requestBuild}
       />
       <ControlButtons
+        canRotateIn4D={dimension === 4}
+        rotationMode={rotationMode}
+        onToggleRotationMode={() => {
+          if (!core) return;
+          core.dragRotatesIn4D = !rotationMode;
+          setRotationMode(!rotationMode);
+        }}
         mode={buildRequest.mode}
         onToggleMeshMode={toggleMeshMode}
         onDownloadGLB={() => core?.downloadGLB()}

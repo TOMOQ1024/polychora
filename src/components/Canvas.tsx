@@ -28,6 +28,45 @@ export default function Canvas({ onReady, onError, onRebuild }: CanvasProps) {
     core.resizeCanvas();
     onReady(core);
 
+    let drag:
+      | { id: number; x: number; y: number; orbitEnabled: boolean }
+      | undefined;
+
+    function startRotation(event: PointerEvent) {
+      if (
+        drag ||
+        event.button !== 0 ||
+        !event.isPrimary ||
+        !core.shouldRotateIn4D(event.shiftKey)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        orbitEnabled: core.ctrls.enabled,
+      };
+      core.ctrls.enabled = false;
+      canvas?.setPointerCapture(event.pointerId);
+    }
+
+    function moveRotation(event: PointerEvent) {
+      if (!drag || drag.id !== event.pointerId) return;
+      core.rotateIn4D(event.clientX - drag.x, event.clientY - drag.y);
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+    }
+
+    function stopRotation(event: PointerEvent) {
+      if (!drag || drag.id !== event.pointerId) return;
+      core.ctrls.enabled = drag.orbitEnabled;
+      drag = undefined;
+      if (canvas?.hasPointerCapture(event.pointerId))
+        canvas.releasePointerCapture(event.pointerId);
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target;
       if (
@@ -55,8 +94,23 @@ export default function Canvas({ onReady, onError, onRebuild }: CanvasProps) {
     }
 
     document.addEventListener("keydown", handleKeyDown);
+    canvas.addEventListener("pointerdown", startRotation, true);
+    canvas.addEventListener("pointermove", moveRotation);
+    const stopEvents = [
+      "pointerup",
+      "pointercancel",
+      "lostpointercapture",
+    ] as const;
+    for (const event of stopEvents)
+      canvas.addEventListener(event, stopRotation);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      canvas.removeEventListener("pointerdown", startRotation, true);
+      canvas.removeEventListener("pointermove", moveRotation);
+      for (const event of stopEvents)
+        canvas.removeEventListener(event, stopRotation);
+      if (drag && canvas.hasPointerCapture(drag.id))
+        canvas.releasePointerCapture(drag.id);
       observer.disconnect();
       core.dispose();
     };
