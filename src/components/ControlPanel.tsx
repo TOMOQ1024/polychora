@@ -50,7 +50,7 @@ export default function ControlPanel({
   return (
     <div className="absolute bottom-4 left-4 flex flex-col gap-4 items-start z-10">
       <output
-        className={`mt-2.5 min-h-10 max-w-72 text-xs p-1.5 bg-[var(--background-color)] border-2 border-[var(--border-color)] ${
+        className={`mt-2.5 flex min-h-10 max-w-72 items-center text-xs p-1.5 bg-[var(--background-color)] border-2 border-[var(--border-color)] ${
           error
             ? "text-[var(--error-color)]"
             : status.state === "success"
@@ -78,13 +78,11 @@ export default function ControlPanel({
             </button>
           ))}
         </div>
-        <div className="flex items-center justify-center">
+        <div className="grid grid-cols-[0.75rem_auto_0.75rem] items-stretch gap-x-0.5">
           <span
             aria-hidden="true"
-            className="text-3xl -translate-y-2.5 scale-y-[4.5] text-[var(--text-color)]"
-          >
-            (
-          </span>
+            className="border-l-2 border-[var(--text-color)] [border-radius:100%_0_0_100%_/_50%_0_0_50%]"
+          />
           <table className="border-collapse w-auto" aria-label="コクセター行列">
             <tbody>
               {diagram.gens.map((row) => (
@@ -134,10 +132,8 @@ export default function ControlPanel({
           </table>
           <span
             aria-hidden="true"
-            className="text-3xl -translate-y-2.5 scale-y-[4.5] text-[var(--text-color)]"
-          >
-            )
-          </span>
+            className="border-r-2 border-[var(--text-color)] [border-radius:0_100%_100%_0_/_0_50%_50%_0]"
+          />
         </div>
       </div>
     </div>
