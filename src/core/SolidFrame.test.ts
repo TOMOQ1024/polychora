@@ -290,7 +290,7 @@ describe("SolidFrame Geometry test", () => {
     expect(orientation.signedVolume).toBeGreaterThan(0);
   });
 
-  test("polychora with (o o o x) - 3 unringed", () => {
+  test("regular 5-cell projects to a finite outward-facing frame", () => {
     const diag = new CoxeterDynkinDiagram(
       {
         ab: [3, 1],
@@ -310,7 +310,9 @@ describe("SolidFrame Geometry test", () => {
     );
     const geometry = CreatePolychoronGeometry(diag, false);
     const indices = geometry.getIndex()?.array ?? [];
-    const positions = geometry.getAttribute("position")?.array;
+    const positions = geometry.getAttribute("position").array;
+    expect(positions.length).toBeGreaterThan(0);
+    expect(positions.every(Number.isFinite)).toBe(true);
     const orientation = evaluateMeshOrientation(indices, positions);
     expect(orientation.conflictEdges).toBe(0);
     expect(orientation.signedVolume).toBeGreaterThan(0);
