@@ -1,7 +1,4 @@
 {
-  "files.associations": {
-    "*.mdx": "markdown"
-  },
   "editor.formatOnSave": true,
   "editor.defaultFormatter": "biomejs.biome",
   "editor.codeActionsOnSave": {
@@ -24,9 +21,6 @@
   },
   "[jsonc]": {
     "editor.defaultFormatter": "biomejs.biome"
-  },
-  "[markdown]": {
-    "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "markdown.validate.enabled": true
 }
