@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type Core from "@/core/Core";
+import { LatestPolychoronBuild } from "@/core/LatestPolychoronBuild";
 import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import Canvas from "./Canvas";
 import ControlButtons from "./ControlButtons";
@@ -16,8 +17,20 @@ function initialDiagram() {
 
 export default function Main() {
   const [core, setCore] = useState<Core | null>(null);
+  const [builder] = useState(
+    () =>
+      new LatestPolychoronBuild(
+        () =>
+          new Worker(new URL("../core/Polychoron.worker.ts", import.meta.url), {
+            type: "module",
+          }),
+      ),
+  );
+  const latestRevision = useRef(0);
   const [buildRequest, setBuildRequest] = useState(() => ({
     diagram: initialDiagram(),
+    revision: 0,
+    paused: false,
   }));
   const [status, setStatus] = useState<BuildStatus>({ state: "pending" });
 
@@ -28,25 +41,41 @@ export default function Main() {
     });
   }, []);
 
-  const requestBuild = useCallback(() => {
-    setBuildRequest(({ diagram }) => ({ diagram }));
-  }, []);
+  const requestBuild = useCallback(
+    (diagram?: CoxeterDynkinDiagram | null) => {
+      const revision = ++latestRevision.current;
+      builder.cancel();
+      setBuildRequest((previous) => ({
+        diagram: diagram ?? previous.diagram,
+        revision,
+        paused: diagram === undefined ? previous.paused : diagram === null,
+      }));
+    },
+    [builder],
+  );
 
   useEffect(() => {
-    if (!core) return;
+    if (
+      !core ||
+      buildRequest.paused ||
+      buildRequest.revision !== latestRevision.current
+    )
+      return;
     setStatus({ state: "pending" });
 
-    // 入力途中の連続した変更をまとめ、重い生成の前に表示を更新する。
-    const timer = window.setTimeout(() => {
+    return builder.schedule(buildRequest.diagram, (result) => {
+      if (result.status === "error") {
+        reportError(result.message);
+        return;
+      }
       try {
-        const durationMs = core.setPolychoron(buildRequest.diagram);
-        setStatus({ state: "success", durationMs });
+        core.setPolychoron(result.mesh);
+        setStatus({ state: "success", durationMs: result.durationMs });
       } catch (error) {
         reportError(error);
       }
-    }, 100);
-    return () => window.clearTimeout(timer);
-  }, [core, buildRequest, reportError]);
+    });
+  }, [builder, core, buildRequest, reportError]);
 
   const handleToggleVR = async () => {
     if (!core) return;
@@ -68,7 +97,7 @@ export default function Main() {
     <main className="relative w-screen h-[calc(100vh-var(--header-height))] overflow-hidden">
       <ControlPanel
         diagram={buildRequest.diagram}
-        onDiagramChange={(diagram) => setBuildRequest({ diagram })}
+        onDiagramEdit={requestBuild}
         status={status}
       />
       <Canvas

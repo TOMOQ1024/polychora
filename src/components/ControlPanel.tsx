@@ -11,7 +11,7 @@ export type BuildStatus =
 
 interface ControlPanelProps {
   diagram: CoxeterDynkinDiagram;
-  onDiagramChange: (diagram: CoxeterDynkinDiagram) => void;
+  onDiagramEdit: (diagram: CoxeterDynkinDiagram | null) => void;
   status: BuildStatus;
 }
 
@@ -22,25 +22,28 @@ const cellStyles =
 
 export default function ControlPanel({
   diagram,
-  onDiagramChange,
+  onDiagramEdit,
   status,
 }: ControlPanelProps) {
   const [draft, setDraft] = useState<{ pair: string; text: string }>();
+  const invalidDraft = draft && !parseCoxeterLabel(draft.text);
 
   function updateLabel(pair: string, text: string) {
     setDraft({ pair, text });
     const label = parseCoxeterLabel(text);
-    if (!label) return;
+    if (!label) {
+      if (!invalidDraft) onDiagramEdit(null);
+      return;
+    }
     const [numerator, denominator] = diagram.labels[pair];
     if (label[0] !== numerator || label[1] !== denominator) {
-      onDiagramChange(diagram.withLabel(pair, label));
-    }
+      onDiagramEdit(diagram.withLabel(pair, label));
+    } else if (invalidDraft) onDiagramEdit(diagram);
   }
 
-  const draftError =
-    draft && !parseCoxeterLabel(draft.text)
-      ? `${draft.pair} に正の整数または分数を入力してください（例 2、5/2）。`
-      : undefined;
+  const draftError = invalidDraft
+    ? `${draft.pair} に正の整数または分数を入力してください（例 2、5/2）。`
+    : undefined;
   const error =
     draftError ?? (status.state === "error" ? status.message : undefined);
 
@@ -69,7 +72,7 @@ export default function ControlPanel({
               className={`${cellStyles} ${inputStyles} cursor-pointer`}
               aria-label={`ノード ${gen}`}
               aria-pressed={diagram.nodeMarks[gen] === "x"}
-              onClick={() => onDiagramChange(diagram.toggleNode(gen))}
+              onClick={() => onDiagramEdit(diagram.toggleNode(gen))}
             >
               {diagram.nodeMarks[gen]}
             </button>
@@ -116,7 +119,11 @@ export default function ControlPanel({
                           onChange={(event) =>
                             updateLabel(pair, event.target.value)
                           }
-                          onBlur={() => setDraft(undefined)}
+                          onBlur={() => {
+                            if (invalidDraft && draft.pair === pair)
+                              onDiagramEdit(diagram);
+                            setDraft(undefined);
+                          }}
                         />
                       </td>
                     );

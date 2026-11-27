@@ -21,10 +21,12 @@ import {
   OrbitControls,
   XRControllerModelFactory,
 } from "three/examples/jsm/Addons";
-import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { fragmentShader } from "@/shaders/FragmentShader";
 import { vertexShader } from "@/shaders/VertexShader";
-import { CreatePolychoronGeometry } from "./Geometry";
+import {
+  geometryFromMeshData,
+  type PolychoronMeshData,
+} from "./PolychoronMeshData";
 
 export default class Core {
   cvs: HTMLCanvasElement;
@@ -193,9 +195,8 @@ export default class Core {
     );
   }
 
-  setPolychoron(diagram: CoxeterDynkinDiagram) {
-    const startTime = performance.now();
-    const geometry = CreatePolychoronGeometry(diagram);
+  setPolychoron(data: PolychoronMeshData) {
+    const geometry = geometryFromMeshData(data);
     if (this.mesh) {
       this.mesh.geometry.dispose();
       this.mesh.geometry = geometry;
@@ -205,7 +206,6 @@ export default class Core {
       this.mesh.frustumCulled = false;
       this.polyGroup.add(this.mesh);
     }
-    return performance.now() - startTime;
   }
 
   private initVRControllers() {

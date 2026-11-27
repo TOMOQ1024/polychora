@@ -1,19 +1,24 @@
-import { type BufferAttribute, BufferGeometry, Vector3 } from "three";
+import { Vector3 } from "three";
 import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
 import { GetFundamentalDomain } from "./FundamentalDomain";
+import {
+  geometryFromMeshData,
+  type PolychoronMeshData,
+} from "./PolychoronMeshData";
 import { GetPositions } from "./Positions";
 import { GetRepresentativeNodes } from "./RepresentativeNodes";
 import { ProjectPositions } from "./StereographicProjection";
 
 type BuildStage = "domain" | "graph" | "positions" | "topology" | "mesh";
+type StageObserver = (stage: BuildStage, durationMs: number) => void;
 
 /** 基本領域を検証してから、群・座標・接続関係・描画メッシュを構築する。 */
-export function CreatePolychoronGeometry(
+export function CreatePolychoronMeshData(
   diagram: CoxeterDynkinDiagram,
-  onStage?: (stage: BuildStage, durationMs: number) => void,
-) {
+  onStage?: StageObserver,
+): PolychoronMeshData {
   function measure<T>(stage: BuildStage, work: () => T): T {
     if (!onStage) return work();
     const start = performance.now();
@@ -34,29 +39,32 @@ export function CreatePolychoronGeometry(
 
   return measure("mesh", () => {
     const { projected, poleMoved } = ProjectPositions(positions, polytope);
-    const { indices, position, color } = CreateAttributes(projected, polytope);
-    if (poleMoved) orientProjectedFrame(indices, position);
-    return new BufferGeometry()
-      .setIndex(indices)
-      .setAttribute("position", position)
-      .setAttribute("color", color);
+    const mesh = CreateAttributes(projected, polytope);
+    if (poleMoved) orientProjectedFrame(mesh.indices, mesh.positions);
+    return mesh;
   });
+}
+
+export function CreatePolychoronGeometry(
+  diagram: CoxeterDynkinDiagram,
+  onStage?: StageObserver,
+) {
+  return geometryFromMeshData(CreatePolychoronMeshData(diagram, onStage));
 }
 
 // 射影の極を移した場合、閉じたフレームの外向きを射影後の符号付き体積で判定する。
 function orientProjectedFrame(
-  indices: BufferAttribute,
-  positions: BufferAttribute,
+  triangles: PolychoronMeshData["indices"],
+  positions: PolychoronMeshData["positions"],
 ) {
   const a = new Vector3();
   const b = new Vector3();
   const c = new Vector3();
-  const triangles = indices.array;
   let volume = 0;
   for (let i = 0; i < triangles.length; i += 3) {
-    a.fromBufferAttribute(positions, triangles[i]);
-    b.fromBufferAttribute(positions, triangles[i + 1]);
-    c.fromBufferAttribute(positions, triangles[i + 2]);
+    a.fromArray(positions, 3 * triangles[i]);
+    b.fromArray(positions, 3 * triangles[i + 1]);
+    c.fromArray(positions, 3 * triangles[i + 2]);
     volume += a.dot(b.cross(c));
   }
   if (volume < 0) {

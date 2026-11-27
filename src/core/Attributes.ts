@@ -1,4 +1,4 @@
-import { BufferAttribute, type Vector3 } from "three";
+import type { Vector3 } from "three";
 import type { CoxeterNode } from "@/maths/CoxeterNode";
 import { mean, mix } from "@/maths/MobiusGyrovectorSphericalSpace3";
 import { calculatePermutationParity } from "@/maths/Permutation/CalculatePermutationParity";
@@ -570,9 +570,9 @@ function createSolidFrameAttributes(
   }
 
   return {
-    position: new BufferAttribute(new Float32Array(positions), 3),
-    color: new BufferAttribute(new Float32Array(colors), 4),
-    indices: new BufferAttribute(new Uint32Array(indices), 1),
+    positions: new Float32Array(positions),
+    colors: new Float32Array(colors),
+    indices: new Uint32Array(indices),
   };
 }
 
