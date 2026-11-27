@@ -60,6 +60,7 @@ export class LatestPolychoronBuild {
         worker.postMessage({
           labels: input.labels,
           nodeMarks: input.nodeMarks,
+          mode: input.mode,
         });
       } catch (error) {
         finish({

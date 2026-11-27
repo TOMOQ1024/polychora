@@ -10,8 +10,13 @@ import type {
 const large: PolychoronBuildInput = {
   labels: { ab: [5, 1] },
   nodeMarks: { a: "x", b: "x" },
+  mode: "face-frame",
 };
-const small: PolychoronBuildInput = { ...large, labels: { ab: [3, 1] } };
+const small: PolychoronBuildInput = {
+  ...large,
+  labels: { ab: [3, 1] },
+  mode: "cell-frame",
+};
 const mesh: PolychoronBuildResult = {
   status: "success",
   mesh: {

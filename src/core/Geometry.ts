@@ -1,15 +1,18 @@
-import { Vector3 } from "three";
+import type { Vector3 } from "three";
 import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
+import { createCellFrame } from "./CellFrame";
 import { GetFundamentalDomain } from "./FundamentalDomain";
 import {
   geometryFromMeshData,
+  orientClosedMeshOutward,
   type PolychoronMeshData,
+  type PolychoronMeshMode,
 } from "./PolychoronMeshData";
 import { GetPositions } from "./Positions";
 import { GetRepresentativeNodes } from "./RepresentativeNodes";
-import { ProjectPositions } from "./StereographicProjection";
+import { selectStereographicProjection } from "./StereographicProjection";
 
 type BuildStage = "domain" | "graph" | "positions" | "topology" | "mesh";
 type StageObserver = (stage: BuildStage, durationMs: number) => void;
@@ -18,6 +21,7 @@ type StageObserver = (stage: BuildStage, durationMs: number) => void;
 export function CreatePolychoronMeshData(
   diagram: CoxeterDynkinDiagram,
   onStage?: StageObserver,
+  mode: PolychoronMeshMode = "face-frame",
 ): PolychoronMeshData {
   function measure<T>(stage: BuildStage, work: () => T): T {
     if (!onStage) return work();
@@ -38,9 +42,18 @@ export function CreatePolychoronMeshData(
   const polytope = measure("topology", () => graph.buildPolytope());
 
   return measure("mesh", () => {
-    const { projected, poleMoved } = ProjectPositions(positions, polytope);
+    const { project, poleMoved } = selectStereographicProjection(
+      positions,
+      polytope,
+    );
+    if (mode === "cell-frame")
+      return createCellFrame(polytope, positions, project);
+    const projected: Record<string, Vector3> = {};
+    for (const [key, point] of Object.entries(positions)) {
+      projected[key] = project(point);
+    }
     const mesh = CreateAttributes(projected, polytope);
-    if (poleMoved) orientProjectedFrame(mesh.indices, mesh.positions);
+    if (poleMoved) orientClosedMeshOutward(mesh.indices, mesh.positions);
     return mesh;
   });
 }
@@ -48,31 +61,7 @@ export function CreatePolychoronMeshData(
 export function CreatePolychoronGeometry(
   diagram: CoxeterDynkinDiagram,
   onStage?: StageObserver,
+  mode?: PolychoronMeshMode,
 ) {
-  return geometryFromMeshData(CreatePolychoronMeshData(diagram, onStage));
-}
-
-// 射影の極を移した場合、閉じたフレームの外向きを射影後の符号付き体積で判定する。
-function orientProjectedFrame(
-  triangles: PolychoronMeshData["indices"],
-  positions: PolychoronMeshData["positions"],
-) {
-  const a = new Vector3();
-  const b = new Vector3();
-  const c = new Vector3();
-  let volume = 0;
-  for (let i = 0; i < triangles.length; i += 3) {
-    a.fromArray(positions, 3 * triangles[i]);
-    b.fromArray(positions, 3 * triangles[i + 1]);
-    c.fromArray(positions, 3 * triangles[i + 2]);
-    volume += a.dot(b.cross(c));
-  }
-  if (volume < 0) {
-    for (let i = 0; i < triangles.length; i += 3) {
-      [triangles[i + 1], triangles[i + 2]] = [
-        triangles[i + 2],
-        triangles[i + 1],
-      ];
-    }
-  }
+  return geometryFromMeshData(CreatePolychoronMeshData(diagram, onStage, mode));
 }

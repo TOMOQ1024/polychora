@@ -3,10 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type Core from "@/core/Core";
 import { LatestPolychoronBuild } from "@/core/LatestPolychoronBuild";
+import type { PolychoronMeshMode } from "@/core/PolychoronMeshData";
 import { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import Canvas from "./Canvas";
 import ControlButtons from "./ControlButtons";
 import ControlPanel, { type BuildStatus } from "./ControlPanel";
+
+interface MeshBuildRequest {
+  diagram: CoxeterDynkinDiagram;
+  mode: PolychoronMeshMode;
+  paused: boolean;
+  revision: number;
+}
 
 function initialDiagram() {
   return new CoxeterDynkinDiagram(
@@ -27,8 +35,9 @@ export default function Main() {
       ),
   );
   const latestRevision = useRef(0);
-  const [buildRequest, setBuildRequest] = useState(() => ({
+  const [buildRequest, setBuildRequest] = useState<MeshBuildRequest>(() => ({
     diagram: initialDiagram(),
+    mode: "face-frame",
     revision: 0,
     paused: false,
   }));
@@ -41,18 +50,32 @@ export default function Main() {
     });
   }, []);
 
-  const requestBuild = useCallback(
-    (diagram?: CoxeterDynkinDiagram | null) => {
+  const updateBuildRequest = useCallback(
+    (update: (previous: MeshBuildRequest) => MeshBuildRequest) => {
       const revision = ++latestRevision.current;
       builder.cancel();
-      setBuildRequest((previous) => ({
-        diagram: diagram ?? previous.diagram,
-        revision,
-        paused: diagram === undefined ? previous.paused : diagram === null,
-      }));
+      setBuildRequest((previous) => ({ ...update(previous), revision }));
     },
     [builder],
   );
+
+  const requestBuild = useCallback(
+    (diagram?: CoxeterDynkinDiagram | null) => {
+      updateBuildRequest((previous) => ({
+        ...previous,
+        diagram: diagram ?? previous.diagram,
+        paused: diagram === undefined ? previous.paused : diagram === null,
+      }));
+    },
+    [updateBuildRequest],
+  );
+
+  function toggleMeshMode() {
+    updateBuildRequest((previous) => ({
+      ...previous,
+      mode: previous.mode === "face-frame" ? "cell-frame" : "face-frame",
+    }));
+  }
 
   useEffect(() => {
     if (
@@ -63,18 +86,22 @@ export default function Main() {
       return;
     setStatus({ state: "pending" });
 
-    return builder.schedule(buildRequest.diagram, (result) => {
-      if (result.status === "error") {
-        reportError(result.message);
-        return;
-      }
-      try {
-        core.setPolychoron(result.mesh);
-        setStatus({ state: "success", durationMs: result.durationMs });
-      } catch (error) {
-        reportError(error);
-      }
-    });
+    const { labels, nodeMarks } = buildRequest.diagram;
+    return builder.schedule(
+      { labels, nodeMarks, mode: buildRequest.mode },
+      (result) => {
+        if (result.status === "error") {
+          reportError(result.message);
+          return;
+        }
+        try {
+          core.setPolychoron(result.mesh);
+          setStatus({ state: "success", durationMs: result.durationMs });
+        } catch (error) {
+          reportError(error);
+        }
+      },
+    );
   }, [builder, core, buildRequest, reportError]);
 
   const handleToggleVR = async () => {
@@ -106,6 +133,8 @@ export default function Main() {
         onRebuild={requestBuild}
       />
       <ControlButtons
+        mode={buildRequest.mode}
+        onToggleMeshMode={toggleMeshMode}
         onDownloadGLB={() => core?.downloadGLB()}
         onReset={() => core?.resetView()}
         onToggleVR={handleToggleVR}

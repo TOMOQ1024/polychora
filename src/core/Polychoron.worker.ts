@@ -13,7 +13,7 @@ scope.onmessage = ({ data }: MessageEvent<PolychoronBuildInput>) => {
   try {
     const start = performance.now();
     const diagram = new CoxeterDynkinDiagram(data.labels, data.nodeMarks);
-    const mesh = CreatePolychoronMeshData(diagram);
+    const mesh = CreatePolychoronMeshData(diagram, undefined, data.mode);
     const result: PolychoronBuildResult = {
       status: "success",
       mesh,
