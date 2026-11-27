@@ -13,7 +13,7 @@ export function selectStereographicProjection(
   return { project: createStereographicProjector(pole), poleMoved };
 }
 
-function createStereographicProjector(pole: Vector4) {
+export function createStereographicProjector(pole: Vector4) {
   const axis = new Vector3(pole.x, pole.y, pole.z);
   const sin = axis.length();
   const cos = pole.w;

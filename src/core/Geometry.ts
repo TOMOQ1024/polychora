@@ -4,6 +4,7 @@ import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
 import { createCellFrame } from "./CellFrame";
 import { GetFundamentalDomain } from "./FundamentalDomain";
+import { createLowerDimensionalFrame } from "./LowerDimensionalFrame";
 import {
   geometryFromMeshData,
   orientClosedMeshOutward,
@@ -12,7 +13,10 @@ import {
 } from "./PolychoronMeshData";
 import { GetPositions } from "./Positions";
 import { GetRepresentativeNodes } from "./RepresentativeNodes";
-import { selectStereographicProjection } from "./StereographicProjection";
+import {
+  createStereographicProjector,
+  selectStereographicProjection,
+} from "./StereographicProjection";
 
 type BuildStage = "domain" | "graph" | "positions" | "topology" | "mesh";
 type StageObserver = (stage: BuildStage, durationMs: number) => void;
@@ -31,17 +35,28 @@ export function CreatePolychoronMeshData(
     return value;
   }
 
-  if (diagram.isVolumeless()) {
-    throw new Error("この図形の次元は4未満です。");
-  }
   const domain = measure("domain", () => GetFundamentalDomain(diagram));
-  const graph = measure("graph", () => new CoxeterNode(diagram).build());
+  const active = diagram.getActiveGenerators();
+  const inactive = diagram.gens.filter((gen) => !active.includes(gen));
+  let activeDiagram = diagram;
+  for (const gen of inactive) activeDiagram = activeDiagram.withoutGen(gen);
+  const graph = measure("graph", () => new CoxeterNode(activeDiagram).build());
   const positions = measure("positions", () =>
     GetPositions(GetRepresentativeNodes(graph.nodes()), domain),
   );
   const polytope = measure("topology", () => graph.buildPolytope());
 
   return measure("mesh", () => {
+    if (inactive.length > 0) {
+      // 非活性な成分の法線は軌道に直交するため、頂点が射影の極に来ない。
+      const pole = domain.normals[inactive[0]].clone().normalize();
+      if (pole.w < 0) pole.negate();
+      return createLowerDimensionalFrame(
+        polytope,
+        positions,
+        createStereographicProjector(pole),
+      );
+    }
     const { project, poleMoved } = selectStereographicProjection(
       positions,
       polytope,

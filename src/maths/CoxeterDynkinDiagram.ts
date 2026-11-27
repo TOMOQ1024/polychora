@@ -20,7 +20,7 @@ export class CoxeterDynkinDiagram {
   readonly gens: readonly string[];
   readonly gensStr: string;
 
-  private dimension: number | undefined;
+  private activeGenerators?: readonly string[];
   private readonly subdiagrams = new Map<string, CoxeterDynkinDiagram>();
 
   constructor(
@@ -93,10 +93,14 @@ export class CoxeterDynkinDiagram {
   }
 
   getDimension() {
-    if (this.dimension !== undefined) return this.dimension;
+    return this.getActiveGenerators().length;
+  }
+
+  getActiveGenerators(): readonly string[] {
+    if (this.activeGenerators) return this.activeGenerators;
 
     const unvisited = new Set(this.gens);
-    let dimension = 0;
+    const active = new Set<string>();
     for (const gen of this.gens) {
       if (!unvisited.delete(gen)) continue;
       const component = [gen];
@@ -111,9 +115,9 @@ export class CoxeterDynkinDiagram {
           component.push(neighbor);
         }
       }
-      if (hasRingedNode) dimension += component.length;
+      if (hasRingedNode) for (const node of component) active.add(node);
     }
-    this.dimension = dimension;
-    return dimension;
+    this.activeGenerators = this.gens.filter((gen) => active.has(gen));
+    return this.activeGenerators;
   }
 }
