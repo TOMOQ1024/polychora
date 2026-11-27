@@ -85,6 +85,46 @@ export class CoxeterDynkinDiagram {
     return diagram;
   }
 
+  mergeCoincidentMirrors() {
+    const representatives = [...this.gens];
+    for (const [i, a] of this.gens.entries()) {
+      for (let j = i + 1; j < this.gens.length; j++) {
+        const [num, den] = this.labels[a + this.gens[j]];
+        if (num !== den) continue;
+        const from = representatives[j];
+        const to = representatives[i];
+        for (const [k, representative] of representatives.entries()) {
+          if (representative === from) representatives[k] = to;
+        }
+      }
+    }
+    if (new Set(representatives).size === this.gens.length) return this;
+
+    const labels: Record<string, CoxeterLabel> = {};
+    const marks: Record<string, NodeMark> = {};
+    for (const [i, a] of this.gens.entries()) {
+      const representative = representatives[i];
+      if (marks[representative] !== "x")
+        marks[representative] = this.nodeMarks[a];
+      for (let j = i + 1; j < this.gens.length; j++) {
+        const b = this.gens[j];
+        const other = representatives[j];
+        const label = this.labels[a + b];
+        const ratio = label[0] / label[1];
+        const pair = representative + other;
+        const previous = labels[pair];
+        if (
+          (representative === other && ratio !== 1) ||
+          (previous && previous[0] / previous[1] !== ratio)
+        )
+          throw new Error(`重なる鏡の角度条件が一致しません（${a} と ${b}）。`);
+        labels[pair] = label;
+        labels[other + representative] = label;
+      }
+    }
+    return new CoxeterDynkinDiagram(labels, marks);
+  }
+
   isVolumeless() {
     return (
       this.getDimension() !== this.gens.length ||

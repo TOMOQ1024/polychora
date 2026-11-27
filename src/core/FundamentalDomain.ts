@@ -5,8 +5,8 @@ import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
  * 鏡の Gram 行列を Cholesky 分解し、S³ 上の基本領域を定める。
  */
 export function GetFundamentalDomain(diagram: CoxeterDynkinDiagram) {
-  if (diagram.gens.length !== 4) {
-    throw new Error("A spherical polychoron requires four mirrors");
+  if (diagram.gens.length < 1 || diagram.gens.length > 4) {
+    throw new Error("A spherical frame requires one to four mirrors");
   }
 
   // 鏡 B, C, D を先に置き、これらの交点 A を従来と同じ射影原点にする。
@@ -58,6 +58,6 @@ export function GetFundamentalDomain(diagram: CoxeterDynkinDiagram) {
   return { normals, seed: seed.normalize() };
 }
 
-function orientCoordinates([x, y, z, w]: number[]) {
+function orientCoordinates([x = 0, y = 0, z = 0, w = 0]: number[]) {
   return new Vector4(-x, -y, -z, -w);
 }

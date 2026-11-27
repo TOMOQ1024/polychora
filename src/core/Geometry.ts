@@ -1,4 +1,4 @@
-import type { Vector3 } from "three";
+import { type Vector3, Vector4 } from "three";
 import type { CoxeterDynkinDiagram } from "@/maths/CoxeterDynkinDiagram";
 import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
@@ -35,10 +35,13 @@ export function CreatePolychoronMeshData(
     return value;
   }
 
-  const domain = measure("domain", () => GetFundamentalDomain(diagram));
-  const active = diagram.getActiveGenerators();
-  const inactive = diagram.gens.filter((gen) => !active.includes(gen));
-  let activeDiagram = diagram;
+  const { reduced, domain } = measure("domain", () => {
+    const reduced = diagram.mergeCoincidentMirrors();
+    return { reduced, domain: GetFundamentalDomain(reduced) };
+  });
+  const active = reduced.getActiveGenerators();
+  const inactive = reduced.gens.filter((gen) => !active.includes(gen));
+  let activeDiagram = reduced;
   for (const gen of inactive) activeDiagram = activeDiagram.withoutGen(gen);
   const graph = measure("graph", () => new CoxeterNode(activeDiagram).build());
   const positions = measure("positions", () =>
@@ -47,9 +50,12 @@ export function CreatePolychoronMeshData(
   const polytope = measure("topology", () => graph.buildPolytope());
 
   return measure("mesh", () => {
-    if (inactive.length > 0) {
-      // 非活性な成分の法線は軌道に直交するため、頂点が射影の極に来ない。
-      const pole = domain.normals[inactive[0]].clone().normalize();
+    if (active.length < 4) {
+      // 余った軸、または非活性な成分の法線は、軌道に直交する。
+      const pole =
+        reduced.gens.length < 4
+          ? new Vector4(0, 0, 0, 1)
+          : domain.normals[inactive[0]].clone().normalize();
       if (pole.w < 0) pole.negate();
       return createLowerDimensionalFrame(
         polytope,
