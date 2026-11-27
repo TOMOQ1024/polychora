@@ -8,6 +8,16 @@ import {
 import type { Polytope } from "@/maths/Polytope";
 import type { PolychoronMeshData } from "./PolychoronMeshData";
 
+export function createPointMarker(): PolychoronMeshData {
+  const marker = new SphereGeometry(0.09, 12, 8);
+  const position = marker.getAttribute("position");
+  return {
+    positions: new Float32Array(position.array),
+    colors: new Float32Array(position.count * 4).fill(1),
+    indices: new Uint32Array(marker.getIndex()?.array ?? []),
+  };
+}
+
 export function createLowerDimensionalFrame(
   polytope: Polytope,
   points: Record<string, Vector4>,

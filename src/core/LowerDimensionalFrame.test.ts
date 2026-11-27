@@ -4,6 +4,37 @@ import {
 } from "@/maths/CoxeterDynkinDiagram";
 import { CreatePolychoronMeshData } from "./Geometry";
 
+test.each(["1", "2"])(
+  "renders one marker at the origin for oooo with labels %s",
+  (label) => {
+    const diagram = CoxeterDynkinDiagram.fromStringMatrix(
+      Array.from({ length: 4 }, () => [label, label, label, label]),
+      ["o", "o", "o", "o"],
+    );
+    const stages: string[] = [];
+    const mesh = CreatePolychoronMeshData(diagram, (stage) =>
+      stages.push(stage),
+    );
+    expect(stages).toEqual(["domain", "mesh"]);
+    expect(mesh.indices.length).toBeGreaterThan(0);
+    expect(
+      mesh.indices.every((index) => index < mesh.positions.length / 3),
+    ).toBe(true);
+    for (let axis = 0; axis < 3; axis++) {
+      const values = Array.from(mesh.positions).filter(
+        (_, i) => i % 3 === axis,
+      );
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      expect(max).toBeGreaterThan(0);
+      expect(min + max).toBeCloseTo(0, 6);
+    }
+    expect(CreatePolychoronMeshData(diagram, undefined, "cell-frame")).toEqual(
+      mesh,
+    );
+  },
+);
+
 test.each([
   { groups: [0, 0, 1, 2], edges: 12, vertices: 8 },
   { groups: [0, 0, 1, 1], edges: 4, vertices: 4 },

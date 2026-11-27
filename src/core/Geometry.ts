@@ -4,7 +4,10 @@ import { CoxeterNode } from "@/maths/CoxeterNode";
 import { CreateAttributes } from "./Attributes";
 import { createCellFrame } from "./CellFrame";
 import { GetFundamentalDomain } from "./FundamentalDomain";
-import { createLowerDimensionalFrame } from "./LowerDimensionalFrame";
+import {
+  createLowerDimensionalFrame,
+  createPointMarker,
+} from "./LowerDimensionalFrame";
 import {
   geometryFromMeshData,
   orientClosedMeshOutward,
@@ -37,8 +40,12 @@ export function CreatePolychoronMeshData(
 
   const { reduced, domain } = measure("domain", () => {
     const reduced = diagram.mergeCoincidentMirrors();
-    return { reduced, domain: GetFundamentalDomain(reduced) };
+    const domain =
+      reduced.getDimension() === 0 ? null : GetFundamentalDomain(reduced);
+    return { reduced, domain };
   });
+  // 0次元の頂点は R⁴ の原点にあるため、単位球面への正規化は不要。
+  if (!domain) return measure("mesh", createPointMarker);
   const active = reduced.getActiveGenerators();
   const inactive = reduced.gens.filter((gen) => !active.includes(gen));
   let activeDiagram = reduced;
