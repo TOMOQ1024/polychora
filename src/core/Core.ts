@@ -2,6 +2,7 @@ import {
   AmbientLight,
   DoubleSide,
   FrontSide,
+  GLSL3,
   Group,
   Matrix4,
   Mesh,
@@ -63,6 +64,7 @@ export default class Core {
   private canRotateIn4D = false;
   private readonly rotation4D = new Matrix4();
   material = new RawShaderMaterial({
+    glslVersion: GLSL3,
     side: FrontSide,
     uniforms: {
       opacity: { value: 1 },
