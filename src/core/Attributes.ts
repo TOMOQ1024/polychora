@@ -226,6 +226,15 @@ function createSolidFrameFAttributes(
     }
   }
 
+  const vertexCount = positions.length / 3;
+  // 頂点番号の組を安全な整数に収められる場合は、辺ごとの文字列確保を避ける。
+  const getDirectedEdgeKey =
+    vertexCount ** 2 <= Number.MAX_SAFE_INTEGER
+      ? (u: number, v: number) => u * vertexCount + v
+      : (u: number, v: number) => `${u}_${v}`;
+  const getEdgeKey = (u: number, v: number) =>
+    u < v ? getDirectedEdgeKey(u, v) : getDirectedEdgeKey(v, u);
+
   // 各胞（polyhedron）ごとにエッジ面と頂点コーナー面を純代数的に生成
   const cellMeshMap = new Map<Polytope, [number, number, number][]>();
 
@@ -237,10 +246,7 @@ function createSolidFrameFAttributes(
     for (const polygon of polyhedron.children) {
       for (const [sibling, edge] of polygon.siblings) {
         if (searchedEdges.has(edge)) continue;
-        if (
-          sibling.identicalNodeSets.difference(polyhedron.identicalNodeSets)
-            .size > 0
-        )
+        if (!sibling.identicalNodeSets.isSubsetOf(polyhedron.identicalNodeSets))
           continue;
 
         searchedEdges.add(edge);
@@ -307,27 +313,30 @@ function createSolidFrameFAttributes(
         for (const vertex of edge.children) {
           if (searchedVertices.has(vertex)) continue;
           if (
-            vertex.identicalNodeSets.difference(polyhedron.identicalNodeSets)
-              .size > 0
+            !vertex.identicalNodeSets.isSubsetOf(polyhedron.identicalNodeSets)
           )
             continue;
 
           searchedVertices.add(vertex);
           const faces = new Set<Polytope>([polygon]);
           const edges = new Set<Polytope>();
-          let currentFace: Polytope | undefined = polygon;
+          let currentFace = polygon;
 
           while (true) {
-            const nextEdgeAndFace: [Polytope, Polytope] | undefined = [
-              ...(currentFace?.siblings ?? []),
-            ].find(
-              ([sibling, joint]) =>
+            let nextEdgeAndFace: [Polytope, Polytope] | undefined;
+            for (const entry of currentFace.siblings) {
+              const [sibling, joint] = entry;
+              if (
                 !edges.has(joint) &&
                 joint.children.has(vertex) &&
-                sibling.identicalNodeSets.difference(
+                sibling.identicalNodeSets.isSubsetOf(
                   polyhedron.identicalNodeSets,
-                ).size === 0,
-            );
+                )
+              ) {
+                nextEdgeAndFace = entry;
+                break;
+              }
+            }
 
             if (!nextEdgeAndFace) break;
             const [nextFace, nextEdge]: [Polytope, Polytope] = nextEdgeAndFace;
@@ -365,12 +374,9 @@ function createSolidFrameFAttributes(
 
     // 3. 胞内の三角形メッシュを組み合わせトポロジーにより完全整合化
     if (cellTriangles.length > 0) {
-      const getEdgeKey = (u: number, v: number) =>
-        u < v ? `${u}_${v}` : `${v}_${u}`;
-
       const edgeToTriangles = new Map<
-        string,
-        { triIdx: number; u: number; v: number }[]
+        ReturnType<typeof getEdgeKey>,
+        number[]
       >();
 
       for (let i = 0; i < cellTriangles.length; i++) {
@@ -384,14 +390,11 @@ function createSolidFrameFAttributes(
             list = [];
             edgeToTriangles.set(key, list);
           }
-          list.push({ triIdx: i, u, v });
+          list.push(i);
         }
       }
 
       const visited = new Set<number>();
-      const orientedTriangles: [number, number, number][] = cellTriangles.map(
-        (t) => [...t],
-      );
 
       for (let startIdx = 0; startIdx < cellTriangles.length; startIdx++) {
         if (visited.has(startIdx)) continue;
@@ -399,21 +402,20 @@ function createSolidFrameFAttributes(
         visited.add(startIdx);
         const queue = [startIdx];
 
-        while (queue.length > 0) {
-          const curIdx = queue.shift()!;
-          const curTri = orientedTriangles[curIdx];
+        for (let i = 0; i < queue.length; i++) {
+          const curTri = cellTriangles[queue[i]];
 
           for (let j = 0; j < 3; j++) {
             const u = curTri[j];
             const v = curTri[(j + 1) % 3];
             const key = getEdgeKey(u, v);
 
-            const neighbors = edgeToTriangles.get(key) ?? [];
-            for (const neighbor of neighbors) {
-              const nextIdx = neighbor.triIdx;
+            const neighbors = edgeToTriangles.get(key);
+            if (!neighbors) continue;
+            for (const nextIdx of neighbors) {
               if (visited.has(nextIdx)) continue;
 
-              const nextTri = orientedTriangles[nextIdx];
+              const nextTri = cellTriangles[nextIdx];
               let foundForward = false;
 
               for (let k = 0; k < 3; k++) {
@@ -423,11 +425,7 @@ function createSolidFrameFAttributes(
               }
 
               if (foundForward) {
-                orientedTriangles[nextIdx] = [
-                  nextTri[0],
-                  nextTri[2],
-                  nextTri[1],
-                ];
+                [nextTri[1], nextTri[2]] = [nextTri[2], nextTri[1]];
               }
 
               visited.add(nextIdx);
@@ -437,7 +435,7 @@ function createSolidFrameFAttributes(
         }
       }
 
-      cellMeshMap.set(polyhedron, orientedTriangles);
+      cellMeshMap.set(polyhedron, cellTriangles);
     }
   }
 
@@ -457,11 +455,11 @@ function createSolidFrameFAttributes(
       const curMesh = cellMeshMap.get(curCell)!;
 
       // curCell の全有向辺を Set に登録
-      const curDirectedEdges = new Set<string>();
+      const curDirectedEdges = new Set<ReturnType<typeof getDirectedEdgeKey>>();
       for (const tri of curMesh) {
-        curDirectedEdges.add(`${tri[0]}->${tri[1]}`);
-        curDirectedEdges.add(`${tri[1]}->${tri[2]}`);
-        curDirectedEdges.add(`${tri[2]}->${tri[0]}`);
+        curDirectedEdges.add(getDirectedEdgeKey(tri[0], tri[1]));
+        curDirectedEdges.add(getDirectedEdgeKey(tri[1], tri[2]));
+        curDirectedEdges.add(getDirectedEdgeKey(tri[2], tri[0]));
       }
 
       // curCell の各面を通じて隣接胞を探索
@@ -486,13 +484,13 @@ function createSolidFrameFAttributes(
               const u = tri[j];
               const v = tri[(j + 1) % 3];
               // もし curCell に u->v が存在すれば衝突なので反転が必要！
-              if (curDirectedEdges.has(`${u}->${v}`)) {
+              if (curDirectedEdges.has(getDirectedEdgeKey(u, v))) {
                 needFlip = true;
                 matched = true;
                 break checkMatch;
               }
               // もし curCell に v->u が存在すれば逆向きで適合！
-              if (curDirectedEdges.has(`${v}->${u}`)) {
+              if (curDirectedEdges.has(getDirectedEdgeKey(v, u))) {
                 needFlip = false;
                 matched = true;
                 break checkMatch;
@@ -521,22 +519,26 @@ function createSolidFrameFAttributes(
       poly2: Polytope;
       cell: Polytope;
       shouldFlip: boolean;
-      score: [number, string, string, string];
     }
 
-    const flagCandidates: FlagCandidate[] = [];
+    let canonicalFlag: FlagCandidate | undefined;
 
     for (const cell of cells) {
+      // 空語より短い始点はないため、胞の順で負ける候補は調べなくてよい。
+      if (
+        canonicalFlag?.s.coordinate === "" &&
+        cell.diagram.gensStr.localeCompare(canonicalFlag.cell.diagram.gensStr) >
+          0
+      )
+        continue;
+
       const sortedPolygons = [...cell.children]
         .filter((p) => p.visibility)
         .sort((a, b) => a.diagram.gensStr.localeCompare(b.diagram.gensStr));
 
       for (const polygon of sortedPolygons) {
         for (const [sibling, edge] of polygon.siblings) {
-          if (
-            sibling.identicalNodeSets.difference(cell.identicalNodeSets).size >
-            0
-          )
+          if (!sibling.identicalNodeSets.isSubsetOf(cell.identicalNodeSets))
             continue;
 
           const nodeSets = [...edge.identicalNodeSets.values()];
@@ -555,6 +557,16 @@ function createSolidFrameFAttributes(
           // 真の基本辺（語長差が厳密に1）のみを旗として採用（縮約によるパリティ反転を防止）
           if (e.coordinate.length - s.coordinate.length !== 1) continue;
 
+          // 既存の比較順を保ち、同順位なら先に見つけた旗を使う。
+          const prefixOrder = canonicalFlag
+            ? s.coordinate.length - canonicalFlag.s.coordinate.length ||
+              s.coordinate.localeCompare(canonicalFlag.s.coordinate) ||
+              cell.diagram.gensStr.localeCompare(
+                canonicalFlag.cell.diagram.gensStr,
+              )
+            : -1;
+          if (prefixOrder > 0) continue;
+
           let poly1 = polygon;
           let poly2 = sibling;
           const edgeGensStr = edge.diagram.gensStr;
@@ -566,6 +578,15 @@ function createSolidFrameFAttributes(
             [poly1, poly2] = [poly2, poly1];
             [gen1, gen2] = [gen2, gen1];
           }
+
+          if (
+            prefixOrder === 0 &&
+            canonicalFlag &&
+            poly1.diagram.gensStr.localeCompare(
+              canonicalFlag.poly1.diagram.gensStr,
+            ) >= 0
+          )
+            continue;
 
           const genPolyhedron =
             cell.diagram.gens.filter(
@@ -586,35 +607,18 @@ function createSolidFrameFAttributes(
               arr,
             );
             const shouldFlip = s.getParity() !== permutationParity;
-            flagCandidates.push({
+            canonicalFlag = {
               s,
               e,
               poly1,
               poly2,
               cell,
               shouldFlip,
-              score: [
-                s.coordinate.length,
-                s.coordinate,
-                cell.diagram.gensStr,
-                poly1.diagram.gensStr,
-              ],
-            });
+            };
           }
         }
       }
     }
-
-    flagCandidates.sort((a, b) => {
-      if (a.score[0] !== b.score[0]) return a.score[0] - b.score[0];
-      if (a.score[1] !== b.score[1])
-        return a.score[1].localeCompare(b.score[1]);
-      if (a.score[2] !== b.score[2])
-        return a.score[2].localeCompare(b.score[2]);
-      return a.score[3].localeCompare(b.score[3]);
-    });
-
-    const canonicalFlag = flagCandidates[0] ?? null;
 
     if (canonicalFlag) {
       const { s, e, poly1, poly2, cell, shouldFlip } = canonicalFlag;
